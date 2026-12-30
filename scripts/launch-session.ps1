@@ -32,20 +32,12 @@ $halfH = [math]::Floor($screenH / 2)
 
 # 1. Start server + optional apps (leere Eintraege werden uebersprungen)
 $python = Join-Path $ROOT ".venv\Scripts\python.exe"
-Start-Process $python -ArgumentList "server.py" -WorkingDirectory $ROOT -WindowStyle Minimized
+Start-Process $python -ArgumentList "server.py --fenster" -WorkingDirectory $ROOT -WindowStyle Minimized
 if ($config.spotify_track) { Start-Process $config.spotify_track }
 foreach ($app in $config.apps) { if ($app) { Start-Process $app } }
 
-# Warten bis der Server bereit ist (max. 30 Sekunden)
-foreach ($i in 1..30) {
-    try { Invoke-WebRequest "http://127.0.0.1:8340" -UseBasicParsing -TimeoutSec 1 | Out-Null; break }
-    catch { Start-Sleep -Seconds 1 }
-}
-
-# 2. Chrome with Jarvis + optional website
-$urls = @("--autoplay-policy=no-user-gesture-required", "http://localhost:8340")
-if ($config.browser_url) { $urls += $config.browser_url }
-Start-Process "chrome" -ArgumentList $urls
+# 2. Optional website
+if ($config.browser_url) { Start-Process $config.browser_url }
 
 # 3. Snap all windows into quadrants
 Start-Sleep -Seconds 3

@@ -1,100 +1,117 @@
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
+/* Lackrot und Gold der Rüstung, dazu das kalte Licht des Reaktors. */
+:root {
+    --lack: #4a0b12;
+    --lack-tief: #2b060b;
+    --lack-hell: #741722;
+    --gold: #e9bd6b;
+    --eis: #e4f8ff;
+    --puder: #d9a9a4;
+    font-family: Bahnschrift, "DIN Alternate", "Barlow", "Segoe UI", sans-serif;
+    font-size: 16px;
 }
-
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
 body {
-    background: #0a0a0f;
-    color: #e0e0e0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
     overflow: hidden;
+    color: var(--eis);
+    background: radial-gradient(ellipse 75% 65% at 50% 36%, var(--lack-hell), var(--lack) 52%, var(--lack-tief));
+}
+header {
     display: flex;
-    justify-content: center;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 1.25rem 1.75rem 0;
+    color: var(--gold);
+}
+#clock { font-size: 1.75rem; font-stretch: 75%; font-variant-numeric: tabular-nums; }
+main {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-}
-
-#app {
+    padding: 0 1.75rem;
     text-align: center;
-    width: 100%;
 }
-
-#orb-container {
-    cursor: pointer;
-    display: inline-block;
-    margin-bottom: 40px;
-}
-
-#orb {
-    width: 150px;
-    height: 150px;
+#reactor {
+    flex: 1 1 0;
+    min-height: 120px;
+    aspect-ratio: 1;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
-    transition: all 0.4s ease;
+    background: none;
+    cursor: pointer;
 }
-
-#orb.idle {
-    background: radial-gradient(circle at 40% 40%, #1a3a5c, #0d1b2a);
-    box-shadow: 0 0 40px rgba(30, 90, 160, 0.3), 0 0 80px rgba(30, 90, 160, 0.1);
-}
-
-#orb.listening {
-    background: radial-gradient(circle at 40% 40%, #2a6cb8, #1a3a5c);
-    box-shadow: 0 0 60px rgba(42, 108, 184, 0.6), 0 0 120px rgba(42, 108, 184, 0.2);
-    animation: pulse-listen 1.5s ease-in-out infinite;
-}
-
-#orb.thinking {
-    background: radial-gradient(circle at 40% 40%, #c9a227, #8b6914);
-    box-shadow: 0 0 60px rgba(201, 162, 39, 0.5), 0 0 120px rgba(201, 162, 39, 0.15);
-    animation: pulse-think 0.8s ease-in-out infinite;
-}
-
-#orb.speaking {
-    background: radial-gradient(circle at 40% 40%, #27c96a, #148b3d);
-    box-shadow: 0 0 60px rgba(39, 201, 106, 0.6), 0 0 120px rgba(39, 201, 106, 0.2);
-    animation: pulse-speak 0.6s ease-in-out infinite;
-}
-
-@keyframes pulse-listen {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.05); }
-}
-
-@keyframes pulse-think {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.08); }
-}
-
-@keyframes pulse-speak {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.1); }
-}
-
-#status {
-    font-size: 14px;
-    color: #666;
-    margin-bottom: 20px;
-    min-height: 20px;
-}
-
-#transcript {
-    max-width: 600px;
-    margin: 0 auto;
-    text-align: left;
-    max-height: 300px;
+#canvas { display: block; width: 100%; height: 100%; }
+#status { min-height: 1.5em; color: var(--gold); }
+#caption {
+    width: min(44rem, 100%);
+    height: 9.5rem;
     overflow-y: auto;
-    padding: 0 20px;
+    padding: .5rem 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--lack-hell) transparent;
 }
+#you { color: var(--puder); margin-bottom: .35rem; }
+#reply { font-size: clamp(1.15rem, 2.6vw, 1.6rem); line-height: 1.35; text-wrap: balance; }
 
-#transcript .user {
-    color: #888;
-    margin-bottom: 8px;
-    font-size: 13px;
+button, input, select { font: inherit; color: inherit; }
+#composer { display: flex; gap: .5rem; width: min(48rem, 100%); margin: 0 auto; padding: .75rem 1.75rem 1.5rem; }
+#input, #voice {
+    min-width: 0;
+    padding: .7rem .9rem;
+    border: 1px solid var(--lack-hell);
+    border-radius: 6px;
+    background: var(--lack-tief);
 }
+#input { flex: 1; }
+#input::placeholder { color: var(--puder); opacity: 1; }
+#composer button, .panel-head button {
+    padding: .7rem 1rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--gold);
+    cursor: pointer;
+}
+#composer button[type=submit] { background: var(--gold); color: var(--lack-tief); }
+#composer button:hover, .panel-head button:hover { text-decoration: underline; text-underline-offset: .25em; }
+:focus-visible { outline: 2px solid var(--eis); outline-offset: 3px; }
 
-#transcript .jarvis {
-    color: #4a9eff;
-    margin-bottom: 16px;
-    font-size: 14px;
+#panel {
+    width: min(25rem, 100%);
+    height: 100%;
+    max-height: none;
+    margin: 0 0 0 auto;
+    padding: 1.5rem;
+    border: 0;
+    color: var(--eis);
+    background: var(--lack-tief);
+}
+#panel[open] { display: flex; flex-direction: column; gap: 1.1rem; }
+#panel::backdrop { background: rgb(20 2 5 / .55); }
+.panel-head { display: flex; justify-content: space-between; align-items: center; }
+.panel-head h2 { font-size: 1.25rem; font-weight: 600; }
+.panel-head button { padding-right: 0; }
+.field { display: grid; gap: .4rem; }
+.field select { background: var(--lack); }
+.field option { background: var(--lack-tief); }
+.check { display: flex; gap: .6rem; align-items: center; cursor: pointer; }
+.check input { width: 1.15rem; height: 1.15rem; accent-color: var(--gold); }
+#log { flex: 1; overflow-y: auto; border-top: 1px solid var(--lack-hell); padding-top: 1rem; line-height: 1.45; }
+#log p { margin-bottom: .8rem; }
+#log .user { color: var(--puder); }
+#log .empty { color: var(--puder); }
+
+@media (max-width: 560px), (max-height: 480px) {
+    header { padding: .75rem 1rem 0; }
+    #clock { font-size: 1.25rem; }
+    #caption { height: 6.5rem; }
+    main { padding: 0 1rem; }
+    #composer { padding: .5rem 1rem 1rem; }
+    #composer button[type=submit] { display: none; }
+    #composer button { padding: .7rem .3rem; }
 }

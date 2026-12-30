@@ -3,7 +3,7 @@
   "gemini_api_key": "",
   "ollama_model": "gemma3:4b",
   "tts_provider": "edge",
-  "tts_voice": "de-DE-ConradNeural",
+  "tts_voice": "de-DE-FlorianMultilingualNeural",
   "user_name": "",
   "user_role": "",
   "user_address": "Sir",

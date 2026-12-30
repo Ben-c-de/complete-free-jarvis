@@ -15,9 +15,15 @@ Deutscher Sprachassistent im Iron-Man-Stil. Angepasste Version von
 1. ZIP entpacken, zum Beispiel nach `C:\Jarvis`. Google Chrome muss installiert sein.
 2. Nur für Gemini: auf https://aistudio.google.com/apikey einen Schlüssel erstellen. **Keine Zahlungsdaten hinterlegen**, dann können keine Kosten entstehen.
 3. `1_installieren.bat` doppelklicken und die Fragen beantworten.
-4. `2_jarvis_starten.bat` doppelklicken, Mikrofon erlauben, einmal auf die Seite klicken.
+4. `2_jarvis_starten.bat` doppelklicken und das Mikrofon erlauben. Jarvis öffnet sich als eigenes Fenster.
 
-Beenden: das schwarze Fenster schließen. Einstellungen ändern: `1_installieren.bat` erneut starten.
+Beenden: das Jarvis-Fenster schließen. Einstellungen, Desktop-Symbol und Autostart: `1_installieren.bat` erneut starten.
+Neue Version holen: `3_aktualisieren.bat` starten, deine Einstellungen bleiben erhalten.
+
+## Bedienung
+
+- Klick auf den Reaktor: Jarvis unterbrechen, sonst Zuhören pausieren oder fortsetzen
+- „Verlauf und Stimme“: Stimme wechseln und einstellen, dass er nur auf „Jarvis“ reagiert
 
 ### Ollama statt Gemini
 
@@ -54,8 +60,8 @@ Zusätzliche Programme beim Start: `apps`, `spotify_track` und `browser_url` in 
 
 | Problem | Lösung |
 |---|---|
-| Kein Ton | Einmal auf die Seite klicken |
+| Kein Ton | Einmal ins Fenster klicken |
 | „Kontingent erschöpft“ | Warten oder Ollama benutzen |
 | Stimme klingt plötzlich anders | edge-tts ist gestört, die Browser-Stimme springt ein. `1_installieren.bat` neu starten |
-| „Mikrofon blockiert“ | Links neben der Adresse das Mikrofon erlauben, Seite neu laden |
+| „Mikrofon blockiert“ | Über das Symbol oben im Fenster das Mikrofon erlauben, dann F5 |
 | Klatschen wird nicht erkannt | `THRESHOLD` in `scripts/clap-trigger.py` senken |

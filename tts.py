@@ -12,7 +12,16 @@ import re
 
 import edge_tts
 
-DEFAULT_VOICE = "de-DE-ConradNeural"
+# Die "Multilingual"-Stimmen sind die neuere Generation und klingen am natuerlichsten.
+VOICES = {
+    "de-DE-FlorianMultilingualNeural": "Florian, natürlich",
+    "de-DE-SeraphinaMultilingualNeural": "Seraphina, natürlich",
+    "de-DE-ConradNeural": "Conrad, tief und förmlich",
+    "de-DE-KillianNeural": "Killian, sachlich",
+    "de-DE-KatjaNeural": "Katja, klar",
+    "browser": "Windows-Stimme",
+}
+DEFAULT_VOICE = "de-DE-FlorianMultilingualNeural"
 
 
 def clean_for_speech(text: str) -> str:
@@ -25,8 +34,8 @@ async def _edge(text: str, config: dict) -> bytes:
     speech = edge_tts.Communicate(
         text,
         config.get("tts_voice") or DEFAULT_VOICE,
-        rate=config.get("tts_rate", "+5%"),
-        pitch=config.get("tts_pitch", "-4Hz"),
+        rate=config.get("tts_rate", "+0%"),
+        pitch=config.get("tts_pitch", "+0Hz"),
     )
     parts = []
     async for chunk in speech.stream():
@@ -44,3 +53,18 @@ async def synthesize(text: str, config: dict) -> bytes:
     except Exception as e:
         print(f"  Stimme nicht erreichbar, Browser spricht: {type(e).__name__}: {e}", flush=True)
         return b""
+
+
+def current_voice(config: dict) -> str:
+    if config.get("tts_provider", "edge") != "edge":
+        return "browser"
+    return config.get("tts_voice") or DEFAULT_VOICE
+
+
+def choose_voice(config: dict, voice: str) -> bool:
+    if voice not in VOICES:
+        return False
+    config["tts_provider"] = "browser" if voice == "browser" else "edge"
+    if voice != "browser":
+        config["tts_voice"] = voice
+    return True

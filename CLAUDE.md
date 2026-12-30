@@ -6,6 +6,9 @@ Jarvis: deutscher Sprachassistent für Windows, kostenlose Variante. Der Nutzer 
 - `llm.py` – Gemini oder Ollama
 - `tts.py` – Stimme (edge-tts); ohne Ton spricht `frontend/main.js` über den Browser
 - `browser_tools.py`, `screen_capture.py` – Browser steuern, Bildschirm ansehen
+- `fenster.py` – eigenes Fenster (Chrome im App-Modus), Fenster zu beendet den Server
+- `aktualisieren.py` – holt die neueste Version aus dem Repo, lässt `config.json` stehen
+- `frontend/` – Lackrot, Gold und Reaktorlicht; Mikrofon bleibt aus, bis der Server `done` meldet
 - `scripts/` – Doppelklatschen und Start aller Programme
 - `tests/` – `python -m pytest tests`
 

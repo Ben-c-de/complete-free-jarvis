@@ -2,18 +2,49 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>J.A.R.V.I.S.</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#4a0b12">
+    <title>Jarvis</title>
+    <link rel="icon" href="/static/jarvis.ico">
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <div id="app">
-        <div id="orb-container">
-            <div id="orb" class="idle"></div>
+    <header>
+        <time id="clock"></time>
+        <span id="weather"></span>
+    </header>
+
+    <main>
+        <button id="reactor" type="button" aria-label="Zuhören pausieren oder fortsetzen">
+            <canvas id="canvas"></canvas>
+        </button>
+        <p id="status" role="status">Verbinde</p>
+        <div id="caption" aria-live="polite">
+            <p id="you"></p>
+            <p id="reply"></p>
         </div>
-        <div id="status">Klicke den Orb um zu sprechen</div>
-        <div id="transcript"></div>
-    </div>
+    </main>
+
+    <form id="composer">
+        <input id="input" type="text" autocomplete="off" placeholder="Schreiben statt sprechen" aria-label="Nachricht an Jarvis">
+        <button type="submit">Senden</button>
+        <button type="button" id="open-panel">Verlauf und Stimme</button>
+    </form>
+
+    <dialog id="panel" aria-labelledby="panel-title">
+        <div class="panel-head">
+            <h2 id="panel-title">Verlauf und Stimme</h2>
+            <button type="button" id="close-panel">Schließen</button>
+        </div>
+        <label class="field">Stimme
+            <select id="voice"></select>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="wake">
+            <span>Nur antworten, wenn ich „Jarvis“ sage</span>
+        </label>
+        <div id="log"><p class="empty">Noch kein Gespräch. Sag einfach etwas.</p></div>
+    </dialog>
     <script src="/static/main.js"></script>
 </body>
 </html>
