@@ -7,20 +7,34 @@ import urllib.parse
 import urllib.request
 
 
+SKY = {0: "klar", 1: "meist klar", 2: "leicht bewölkt", 3: "bedeckt", 45: "neblig", 48: "neblig mit Reif", 51: "leichter Nieselregen",
+       53: "Nieselregen", 55: "starker Nieselregen", 56: "gefrierender Nieselregen", 57: "gefrierender Nieselregen", 61: "leichter Regen",
+       63: "Regen", 65: "starker Regen", 66: "gefrierender Regen", 67: "gefrierender Regen", 71: "leichter Schneefall", 73: "Schneefall",
+       75: "starker Schneefall", 77: "Schneegriesel", 80: "leichte Schauer", 81: "Schauer", 82: "heftige Schauer", 85: "Schneeschauer",
+       86: "starke Schneeschauer", 95: "Gewitter", 96: "Gewitter mit Hagel", 99: "schweres Gewitter mit Hagel"}
+
+
+def _load(url: str, **values) -> dict:
+    with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(values)}", timeout=5) as resp:
+        return json.loads(resp.read())
+
+
 def get_weather(city: str):
-    """Aktuelles Wetter von wttr.in (kostenlos, ohne Schluessel)."""
+    """Wetter von open-meteo.com (kostenlos fuer private Nutzung, ohne Schluessel)."""
     try:
-        url = f"https://wttr.in/{urllib.parse.quote(city)}?format=j1&lang=de"
-        req = urllib.request.Request(url, headers={"User-Agent": "curl"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            c = json.loads(resp.read())["current_condition"][0]
-        return {
-            "temp": c["temp_C"],
-            "feels_like": c["FeelsLikeC"],
-            "description": (c.get("lang_de") or c["weatherDesc"])[0]["value"],
-        }
+        place = _load("https://geocoding-api.open-meteo.com/v1/search", name=city, count=1, language="de")["results"][0]
+        data = _load("https://api.open-meteo.com/v1/forecast", latitude=place["latitude"], longitude=place["longitude"], timezone="auto",
+                     current="temperature_2m,apparent_temperature,weather_code", forecast_days=2,
+                     daily="weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max")
+        now, days = data["current"], data["daily"]
+
+        def day(i):
+            return (f"{SKY.get(days['weather_code'][i], 'wechselhaft')}, {round(days['temperature_2m_min'][i])} bis "
+                    f"{round(days['temperature_2m_max'][i])} Grad, Regen zu {days['precipitation_probability_max'][i] or 0} Prozent")
+        return {"temp": round(now["temperature_2m"]), "feels_like": round(now["apparent_temperature"]),
+                "description": SKY.get(now["weather_code"], "wechselhaft"), "today": day(0), "tomorrow": day(1)}
     except Exception as e:
-        print(f"[jarvis] Wetter nicht verfuegbar: {e}", flush=True)
+        print(f"[jarvis] Wetter nicht verfuegbar: {type(e).__name__}: {e}", flush=True)
         return None
 
 

@@ -39,6 +39,9 @@ foreach ($app in $config.apps) { if ($app) { Start-Process $app } }
 # 2. Optional website
 if ($config.browser_url) { Start-Process $config.browser_url }
 
+# 3. Fenster nur anordnen, wenn weitere Programme mitstarten
+if (-not ($config.apps | Where-Object { $_ })) { exit }
+
 # 3. Snap all windows into quadrants
 Start-Sleep -Seconds 3
 
@@ -47,9 +50,6 @@ Snap-Window $vscode 0 0 $halfW $halfH
 
 $obsidian = Get-Process -Name "Obsidian" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 Snap-Window $obsidian $halfW 0 $halfW $halfH
-
-$chrome = Get-Process -Name "chrome" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-Snap-Window $chrome 0 $halfH $halfW $halfH
 
 $spotify = Get-Process -Name "Spotify" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 Snap-Window $spotify $halfW $halfH $halfW $halfH

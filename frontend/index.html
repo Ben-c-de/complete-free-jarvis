@@ -3,48 +3,57 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#4a0b12">
+    <meta name="theme-color" content="#0b1a38">
     <title>Jarvis</title>
     <link rel="icon" href="/static/jarvis.ico">
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/style.css?v={version}">
 </head>
 <body>
-    <header>
-        <time id="clock"></time>
-        <span id="weather"></span>
-    </header>
-
-    <main>
-        <button id="reactor" type="button" aria-label="Zuhören pausieren oder fortsetzen">
+    <section class="presence" aria-label="Jarvis">
+        <div class="place">
+            <time id="clock"></time>
+            <p id="weather"></p>
+        </div>
+        <button id="orb" type="button" aria-label="Unterbrechen oder Mikrofon an und aus">
             <canvas id="canvas"></canvas>
         </button>
-        <p id="status" role="status">Verbinde</p>
-        <div id="caption" aria-live="polite">
-            <p id="you"></p>
-            <p id="reply"></p>
+        <div class="state">
+            <p id="status" role="status">Verbinde</p>
+            <p id="heard"></p>
         </div>
-    </main>
+    </section>
 
-    <form id="composer">
-        <input id="input" type="text" autocomplete="off" placeholder="Schreiben statt sprechen" aria-label="Nachricht an Jarvis">
-        <button type="submit">Senden</button>
-        <button type="button" id="open-panel">Verlauf und Stimme</button>
-    </form>
+    <section class="work" aria-label="Gespräch">
+        <div class="bar">
+            <button type="button" id="open-help">Was kannst du?</button>
+            <button type="button" id="open-panel">Einstellungen</button>
+        </div>
+        <div id="stream" aria-live="polite"></div>
+        <form id="composer">
+            <input id="input" type="text" autocomplete="off" placeholder="Sprich einfach oder schreib hier" aria-label="Nachricht an Jarvis">
+            <button type="submit">Senden</button>
+        </form>
+    </section>
 
     <dialog id="panel" aria-labelledby="panel-title">
         <div class="panel-head">
-            <h2 id="panel-title">Verlauf und Stimme</h2>
+            <h2 id="panel-title">Einstellungen</h2>
             <button type="button" id="close-panel">Schließen</button>
         </div>
         <label class="field">Stimme
             <select id="voice"></select>
         </label>
+        <label class="field">Gehirn
+            <select id="model"></select>
+            <small id="model-note"></small>
+        </label>
         <label class="check">
             <input type="checkbox" id="wake">
             <span>Nur antworten, wenn ich „Jarvis“ sage</span>
         </label>
-        <div id="log"><p class="empty">Noch kein Gespräch. Sag einfach etwas.</p></div>
+        <p class="note" id="claude-note"></p>
     </dialog>
-    <script src="/static/main.js"></script>
+    <script src="/static/orb.js?v={version}"></script>
+    <script src="/static/main.js?v={version}"></script>
 </body>
 </html>

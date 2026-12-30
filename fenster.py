@@ -41,7 +41,7 @@ def open_window(url: str):
         "--autoplay-policy=no-user-gesture-required",
         "--no-first-run",
         "--no-default-browser-check",
-        "--window-size=1040,780",
+        "--window-size=1180,800",
     ])
 
 

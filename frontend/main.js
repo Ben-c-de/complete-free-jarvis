@@ -1,77 +1,167 @@
-// Jarvis - Oberfläche: zuhören, sprechen, Reaktor zeichnen
+// Jarvis - Oberfläche: zuhören, sprechen, Gespräch und Ergebnisse zeigen
 const $ = id => document.getElementById(id);
-const statusEl = $('status');
+const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+};
 
 const STATUS = {
     connecting: 'Verbinde',
-    idle: 'Pausiert. Klick auf den Reaktor, um weiterzureden.',
+    idle: 'Mikrofon ist aus',
     listening: 'Ich höre zu',
     thinking: 'Einen Moment',
-    speaking: '',
+    speaking: 'Jarvis spricht',
 };
-let state = 'connecting';
 function setState(next, text = STATUS[next]) {
-    state = next;
-    statusEl.textContent = text;
+    Orb.set(next);
+    $('status').textContent = text;
+}
+
+// ---------- Gespräch anzeigen ----------
+const HELP = {
+    'Am PC': ['Öffne den Rechner', 'Was liegt auf meinem Desktop?', 'Räum meine Downloads auf', 'Mach einen Screenshot', 'Lautstärke auf 30', 'Wie geht es dem PC?'],
+    'Schreiben': ['Schreib eine Mail an Oma, dass ich Sonntag komme', 'Erstelle eine Präsentation über Solarenergie mit 6 Folien', 'Schreib einen Brief an den Vermieter wegen der Heizung', 'Notiere: Milch kaufen'],
+    'Wissen': ['Such nach den besten E-Bikes', 'Was gibt es Neues?', 'Wie wird das Wetter morgen?', 'Was siehst du auf meinem Bildschirm?', 'Was ist 17 mal 23?'],
+    'Merken und erinnern': ['Erinnere mich in 10 Minuten an die Pizza', 'Merk dir, dass ich Vegetarier bin', 'Was weißt du über mich?'],
+    'Andere KIs und Musik': ['Frag Claude, wie ich eine Firma gründe', 'Frag ChatGPT nach einem Logo-Text', 'Spiel Lofi auf YouTube', 'Nächstes Lied'],
+};
+const stream = $('stream');
+let replyNode = null;
+
+function add(node) {
+    const start = stream.querySelector('.help.start');
+    if (node.className === 'said') start?.remove();  // Beispiele bleiben bis zur ersten Frage stehen
+    if (start?.isConnected) start.before(node);
+    else stream.append(node);
+    while (stream.children.length > 80) stream.firstElementChild.remove();
+    follow();
+    return node;
+}
+
+// Neues unten zeigen. Solange die Beispiele stehen, oben bleiben.
+function follow() {
+    stream.scrollTop = stream.querySelector('.help.start') ? 0 : stream.scrollHeight;
+}
+
+function helpList(className = 'help') {
+    const box = el('div', className);
+    for (const [title, examples] of Object.entries(HELP)) {
+        const group = el('div');
+        group.append(el('h3', '', title));
+        for (const example of examples) {
+            const button = el('button', '', example);
+            button.type = 'button';
+            button.onclick = () => submit(example);
+            group.append(button);
+        }
+        box.append(group);
+    }
+    return box;
+}
+
+function showReply(text) {
+    if (!replyNode?.isConnected) replyNode = add(el('p', 'reply', text));
+    else replyNode.textContent += ` ${text}`;
+    follow();
+}
+
+function showCard(card) {
+    if (card.help) { add(helpList()); return; }
+    const box = el('div', 'card');
+    if (card.title) box.append(el('h3', '', card.title));
+    if (card.lines?.length) {
+        const list = el('ul');
+        list.append(...card.lines.map(line => el('li', '', line)));
+        box.append(list);
+    }
+    if (card.text) box.append(el('p', 'long', card.text));
+    const actions = el('div', 'actions');
+    for (const { id, label } of card.buttons || []) {
+        const button = el('button', '', label);
+        button.type = 'button';
+        button.onclick = () => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ button: id }));
+        actions.append(button);
+    }
+    if (card.copy) {
+        const button = el('button', '', 'Text kopieren');
+        button.type = 'button';
+        button.onclick = async () => {
+            await navigator.clipboard.writeText(card.copy);
+            button.textContent = 'Kopiert';
+        };
+        actions.append(button);
+    }
+    box.append(actions);
+    add(box);
+    replyNode = null;
 }
 
 // ---------- Verbindung ----------
 let ws;
-let greeted = false;
-let busy = false;        // Server arbeitet noch an der Antwort
-let skip = false;        // Nutzer hat unterbrochen: Rest der Antwort verwerfen
-let newReply = true;
+let started = false;
+let turn = 0;        // jede Anfrage hat eine Nummer, veraltete Antworten werden verworfen
+let busy = false;
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => {
-        if (!greeted) {
-            greeted = true;
-            send('Jarvis activate', false);
-        } else {
-            busy = false;
-            resume();
-        }
+        busy = false;
+        if (started) resume();
+        else { started = true; request({ start: true }); }
     };
     ws.onmessage = event => {
         const data = JSON.parse(event.data);
-        if (data.type === 'hello') showVoices(data);
+        if (data.turn && data.turn !== turn) return;
+        if (data.type === 'hello') showSettings(data);
         else if (data.type === 'weather') showWeather(data);
-        else if (data.type === 'response' && !skip) {
+        else if (data.type === 'status') { if (busy && !playing) setState('thinking', data.text); }
+        else if (data.type === 'card') showCard(data.card);
+        else if (data.type === 'response') {
             queue.push(data);
             if (!playing) playNext();
         } else if (data.type === 'done') {
             busy = false;
-            skip = false;
             if (!playing) resume();
         }
     };
     ws.onclose = () => {
+        busy = false;
         stopListening();
-        setState('connecting', 'Verbindung verloren. Läuft Jarvis noch?');
-        setTimeout(connect, 3000);
+        setState('connecting', 'Verbindung verloren');
+        setTimeout(connect, 2000);
     };
 }
 
 function request(message) {
-    if (ws.readyState !== WebSocket.OPEN) return false;
-    ws.send(JSON.stringify(message));
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    turn += 1;
+    ws.send(JSON.stringify({ ...message, turn }));
     busy = true;
-    newReply = true;
+    replyNode = null;
     stopListening();
     setState('thinking');
     return true;
 }
 
-function send(text, show = true) {
-    if (busy || playing) return false;
+function submit(text) {
+    if (playing || busy) interrupt();
     if (!request({ text })) return false;
-    if (show) {
-        $('you').textContent = text;
-        $('reply').textContent = '';
-        addLog('user', text);
-    }
+    add(el('p', 'said', text));
+    $('heard').textContent = '';
     return true;
+}
+
+function interrupt() {
+    if (busy) ws.send(JSON.stringify({ stop: true }));
+    turn += 1;  // was jetzt noch kommt, gehört zur alten Antwort
+    busy = false;
+    queue.length = 0;
+    currentAudio?.pause();
+    window.speechSynthesis?.cancel();
+    if (finishCurrent) finishCurrent();
+    else resume();
 }
 
 // ---------- Sprechen ----------
@@ -79,17 +169,25 @@ const queue = [];
 let playing = false;
 let currentAudio = null;
 let finishCurrent = null;
-let audioContext, analyser, spectrum;
+let audioContext, analyser, wave;
 
 function setupAudio() {
     if (audioContext) return;
     audioContext = new AudioContext();
     analyser = audioContext.createAnalyser();
-    analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.75;
-    spectrum = new Uint8Array(analyser.frequencyBinCount);
+    analyser.fftSize = 512;
+    wave = new Uint8Array(analyser.fftSize);
     analyser.connect(audioContext.destination);
 }
+
+Orb.listen(() => {
+    if (!playing) return 0;
+    if (!currentAudio) return .35 + .25 * Math.sin(performance.now() / 90) * Math.sin(performance.now() / 310);
+    analyser.getByteTimeDomainData(wave);
+    let sum = 0;
+    for (const v of wave) sum += (v - 128) ** 2;
+    return Math.min(1, Math.sqrt(sum / wave.length) / 32);
+});
 
 // Ohne erlaubten Ton wartet Jarvis auf den ersten Klick
 async function audioReady() {
@@ -98,7 +196,7 @@ async function audioReady() {
     audioContext.resume();
     await new Promise(r => setTimeout(r, 150));
     if (audioContext.state === 'running') return;
-    setState('idle', 'Klick einmal ins Fenster, dann darf ich sprechen.');
+    setState('idle', 'Klick einmal ins Fenster, dann darf ich sprechen');
     await new Promise(resolve => {
         const unlock = async () => {
             await audioContext.resume();
@@ -112,6 +210,7 @@ async function audioReady() {
 }
 
 async function playNext() {
+    finishCurrent = null;
     const item = queue.shift();
     if (!item) {
         playing = false;
@@ -121,19 +220,20 @@ async function playNext() {
     }
     playing = true;
     stopListening();
-    await audioReady();
-    setState('speaking');
-    showReply(item.text);
-
     let done = false;
-    finishCurrent = () => {
+    const finish = () => {
         if (done) return;
         done = true;
         currentAudio = null;
         playNext();
     };
-    if (item.audio) playAudio(item.audio, finishCurrent);
-    else speakInBrowser(item.text, finishCurrent);
+    finishCurrent = finish;
+    showReply(item.text);
+    await audioReady();
+    if (done) return;
+    setState('speaking');
+    if (item.audio) playAudio(item.audio, finish);
+    else speakInBrowser(item.text, finish);
 }
 
 function playAudio(base64, finish) {
@@ -163,54 +263,54 @@ function speakInBrowser(text, finish) {
     speechSynthesis.speak(utterance);
 }
 
-function interrupt() {
-    skip = busy;
-    queue.length = 0;
-    if (currentAudio) currentAudio.pause();
-    if (window.speechSynthesis) speechSynthesis.cancel();
-    if (finishCurrent) finishCurrent();
-}
-
 // ---------- Zuhören ----------
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const NAME = /\b(jarvis|jarwis|dscharvis|dschawis|tscharwis|java's)\b/i;
+const PAUSE = 900;       // so lange still, dann gilt der Satz als fertig
 let recognition = null;
 let listening = false;
 let paused = false;
 let micBlocked = false;
 let lastAnswer = 0;
+let settle;
 
 if (SpeechRecognition) {
     recognition = new SpeechRecognition();
     recognition.lang = 'de-DE';
     recognition.continuous = true;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.onresult = event => {
-        const result = event.results[event.results.length - 1];
-        const text = result.isFinal ? result[0].transcript.trim() : '';
+        if (busy || playing || !listening) return;
+        const results = [...event.results].slice(event.resultIndex);
+        const text = results.map(r => r[0].transcript).join(' ').trim();
         if (!text) return;
         // Kurz nach einer Antwort geht das Gespräch auch ohne Namen weiter
-        const addressed = NAME.test(text) || Date.now() - lastAnswer < 15000;
-        if ($('wake').checked && !addressed) return;
-        send(text);
+        if ($('wake').checked && !NAME.test(text) && Date.now() - lastAnswer > 15000) return;
+        $('heard').textContent = text;
+        clearTimeout(settle);
+        // Nicht auf die Endfassung von Chrome warten: spart rund eine Sekunde
+        if (results.every(r => r.isFinal)) submit(text);
+        else settle = setTimeout(() => { if (listening && !busy && !playing) submit(text); }, PAUSE);
     };
     recognition.onend = () => {
         listening = false;
-        setTimeout(startListening, 300);
+        setTimeout(startListening, 200);
     };
     recognition.onerror = event => {
         if (event.error === 'not-allowed') {
             micBlocked = true;
-            setState('idle', 'Mikrofon ist blockiert. Erlaube es über das Symbol oben im Fenster und drück F5.');
+            setState('idle', 'Mikrofon ist blockiert');
+            $('heard').textContent = 'Erlaube es über das Symbol oben im Fenster und drück F5.';
         }
     };
 }
 
 function resume() {
     lastAnswer = Date.now();
-    if (!recognition) { setState('idle', 'Dieser Browser kann nicht zuhören. Bitte Google Chrome installieren.'); return; }
-    if (micBlocked) { setState('idle', 'Mikrofon ist blockiert. Du kannst unten schreiben.'); return; }
+    if (!recognition) { setState('idle', 'Zum Zuhören bitte Google Chrome installieren'); return; }
+    if (micBlocked) { setState('idle', 'Mikrofon ist blockiert'); return; }
     if (paused) { setState('idle'); return; }
+    setState('listening', $('wake').checked ? 'Sag „Jarvis“' : STATUS.listening);
     startListening();
 }
 
@@ -219,50 +319,37 @@ function startListening() {
     try {
         recognition.start();
         listening = true;
-        setState('listening', $('wake').checked ? 'Sag „Jarvis“' : STATUS.listening);
     } catch (e) { /* läuft schon */ }
 }
 
 function stopListening() {
+    clearTimeout(settle);
     if (!recognition || !listening) return;
     listening = false;
-    recognition.stop();
+    recognition.abort();
 }
 
-$('reactor').addEventListener('click', () => {
-    if (playing) { interrupt(); return; }
-    if (busy) return;
+$('orb').addEventListener('click', () => {
+    if (playing || busy) { interrupt(); return; }
     paused = !paused;
     if (paused) stopListening();
     resume();
 });
 
-// ---------- Anzeige ----------
-function showReply(text) {
-    const reply = $('reply');
-    reply.textContent = newReply ? text : `${reply.textContent} ${text}`;
-    if (newReply) addLog('jarvis', text);
-    else $('log').lastElementChild.textContent += ` ${text}`;
-    newReply = false;
-    $('caption').scrollTop = $('caption').scrollHeight;
-}
-
-function addLog(role, text) {
-    const log = $('log');
-    log.querySelector('.empty')?.remove();
-    const p = document.createElement('p');
-    p.className = role;
-    p.textContent = text;
-    log.appendChild(p);
-    log.scrollTop = log.scrollHeight;
-}
-
+// ---------- Anzeige und Einstellungen ----------
 function showWeather({ city, weather }) {
     $('weather').textContent = weather ? `${city}, ${weather.temp} °C, ${weather.description}` : '';
 }
 
-function showVoices({ voices, voice }) {
+function showSettings({ voices, voice, models, model, provider, claude }) {
     $('voice').replaceChildren(...Object.entries(voices).map(([id, name]) => new Option(name, id, false, id === voice)));
+    $('model').replaceChildren(...models.map(name => new Option(name, name, false, name === model)));
+    $('model-note').textContent = provider === 'ollama'
+        ? 'Hier stehen alle Modelle, die du mit Ollama geladen hast. Kleinere antworten schneller, größere klüger.'
+        : 'Google Gemini, eingestellt in 1_installieren.';
+    $('claude-note').textContent = claude
+        ? 'Claude ist verbunden. Sag „Frag Claude …“ oder häng „mit Claude“ an einen Schreibauftrag.'
+        : '„Frag Claude …“ öffnet Claude im Browser. Für Antworten direkt hier muss Claude Code installiert sein, siehe README.';
 }
 
 function tick() {
@@ -274,123 +361,19 @@ setInterval(tick, 1000);
 $('composer').addEventListener('submit', event => {
     event.preventDefault();
     const text = $('input').value.trim();
-    if (!text) return;
-    if (playing) interrupt();
-    if (send(text)) $('input').value = '';
+    if (text && submit(text)) $('input').value = '';
 });
-$('voice').addEventListener('change', event => {
-    if (playing) interrupt();
-    if (!busy) request({ voice: event.target.value });
-});
+$('voice').addEventListener('change', event => { if (playing || busy) interrupt(); request({ voice: event.target.value }); });
+$('model').addEventListener('change', event => { if (playing || busy) interrupt(); request({ model: event.target.value }); });
 $('wake').checked = localStorage.getItem('wake') === '1';
 $('wake').addEventListener('change', event => {
     localStorage.setItem('wake', event.target.checked ? '1' : '0');
-    if (state === 'listening') setState('listening', event.target.checked ? 'Sag „Jarvis“' : STATUS.listening);
+    if (!busy && !playing) resume();
 });
+$('open-help').addEventListener('click', () => add(helpList()));
 $('open-panel').addEventListener('click', () => $('panel').showModal());
 $('close-panel').addEventListener('click', () => $('panel').close());
 $('panel').addEventListener('click', event => { if (event.target === $('panel')) $('panel').close(); });
 
-// ---------- Reaktor ----------
-const canvas = $('canvas');
-const draw = canvas.getContext('2d');
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const RAYS = 160;
-const COILS = 10;
-const TAU = Math.PI * 2;
-const heights = new Float32Array(RAYS);
-let glow = 0.3;
-let turn = 0;
-let before = 0;
-
-function level(i, t) {
-    const side = Math.abs(i / RAYS * 2 - 1);  // links und rechts gespiegelt
-    if (state === 'speaking') {
-        if (currentAudio && spectrum) return spectrum[Math.floor(2 + side * 60)] / 255;
-        return 0.35 + 0.3 * Math.sin(t * 9 + side * 14) * Math.sin(t * 3.1);
-    }
-    if (state === 'thinking') {
-        const distance = Math.abs(((i / RAYS - t * 0.55) % 1 + 1) % 1 - 0.5);
-        return Math.max(0, distance - 0.3) * 3.2;
-    }
-    if (state === 'listening') return 0.1 + 0.05 * Math.sin(t * 1.6 + i / RAYS * TAU * 3);
-    return 0.02;
-}
-
-function render(now) {
-    requestAnimationFrame(render);
-    if (calm.matches && now - before < 120) return;
-    const step = Math.min((now - before) / 1000, 0.1);
-    before = now;
-    const t = now / 1000;
-
-    const ratio = devicePixelRatio || 1;
-    const size = Math.round(Math.min(canvas.clientWidth, canvas.clientHeight) * ratio);
-    if (!size) return;
-    if (canvas.width !== size) canvas.width = canvas.height = size;
-    if (analyser && state === 'speaking') analyser.getByteFrequencyData(spectrum);
-
-    const r = size / 2;
-    const light = { speaking: 1, listening: 0.75, thinking: 0.5, idle: 0.25, connecting: 0.15 }[state];
-    glow += (light - glow) * Math.min(1, step * 5);
-    if (!calm.matches) turn += step * (state === 'thinking' ? 0.7 : 0.05);
-
-    draw.setTransform(1, 0, 0, 1, r, r);
-    draw.clearRect(-r, -r, size, size);
-
-    // Kern
-    const core = draw.createRadialGradient(0, 0, 0, 0, 0, r * 0.62);
-    core.addColorStop(0, `rgba(255,255,255,${0.25 + glow * 0.75})`);
-    core.addColorStop(0.28, `rgba(214,244,255,${0.12 + glow * 0.6})`);
-    core.addColorStop(0.55, `rgba(160,215,240,${glow * 0.22})`);
-    core.addColorStop(1, 'rgba(160,215,240,0)');
-    draw.fillStyle = core;
-    draw.beginPath();
-    draw.arc(0, 0, r * 0.62, 0, TAU);
-    draw.fill();
-
-    // Zehn Kupferspulen
-    draw.save();
-    draw.rotate(turn);
-    for (let i = 0; i < COILS; i++) {
-        draw.rotate(TAU / COILS);
-        draw.beginPath();
-        draw.arc(0, 0, r * 0.52, -0.23, 0.23);
-        draw.arc(0, 0, r * 0.42, 0.21, -0.21, true);
-        draw.closePath();
-        draw.fillStyle = '#2b060b';
-        draw.fill();
-        draw.strokeStyle = '#e9bd6b';
-        draw.lineWidth = r * 0.008;
-        draw.stroke();
-        draw.lineWidth = r * 0.005;
-        for (let k = -2; k <= 2; k++) {
-            const a = k * 0.075;
-            draw.beginPath();
-            draw.moveTo(Math.cos(a) * r * 0.43, Math.sin(a) * r * 0.43);
-            draw.lineTo(Math.cos(a) * r * 0.51, Math.sin(a) * r * 0.51);
-            draw.stroke();
-        }
-    }
-    draw.restore();
-
-    // Stimme als Strahlenkranz
-    draw.lineCap = 'round';
-    draw.lineWidth = r * 0.009;
-    draw.strokeStyle = state === 'thinking' ? '#e9bd6b' : '#e4f8ff';
-    draw.globalAlpha = 0.35 + glow * 0.65;
-    draw.beginPath();
-    for (let i = 0; i < RAYS; i++) {
-        heights[i] += (level(i, t) - heights[i]) * Math.min(1, step * 16);
-        const a = i / RAYS * TAU + Math.PI / 2;
-        const inner = r * 0.6;
-        const outer = inner + r * (0.012 + Math.max(0, heights[i]) * 0.36);
-        draw.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-        draw.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
-    }
-    draw.stroke();
-    draw.globalAlpha = 1;
-}
-requestAnimationFrame(render);
-
+stream.append(helpList('help start'));
 connect();

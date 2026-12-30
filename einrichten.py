@@ -29,6 +29,16 @@ def shortcut(folder: str):
     print("Angelegt." if result.returncode == 0 else "Das hat nicht geklappt, Jarvis laeuft trotzdem.")
 
 
+def use_model(name: str):
+    """Fuer 5_besseres_modell.bat: anderes Ollama-Modell eintragen."""
+    with open(TARGET, encoding="utf-8-sig") as f:
+        config = json.load(f)
+    config.update(llm_provider="ollama", ollama_model=name)
+    with open(TARGET, "w", encoding="utf-8") as f:
+        json.dump(config, f, ensure_ascii=False, indent=2)
+    print(f"Jarvis benutzt jetzt {name}. Zurueck geht es in Jarvis unter Einstellungen, Gehirn.")
+
+
 def main():
     source = TARGET if os.path.exists(TARGET) else os.path.join(HERE, "config.example.json")
     with open(source, encoding="utf-8-sig") as f:
@@ -69,4 +79,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    use_model(sys.argv[2]) if sys.argv[1:2] == ["--modell"] and len(sys.argv) > 2 else main()

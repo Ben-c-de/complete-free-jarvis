@@ -118,7 +118,7 @@ def test_error_is_spoken():
 def test_pi_takes_over_when_pc_is_off():
     b = jarvis_pi.Brains({"brains": [{"url": "http://pc:11434", "model": "a"}, {"url": "http://pi:11434", "model": "b"}]})
     def pc(req): raise httpx.ConnectTimeout("aus")
-    def pi(req): return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"Hier Pi."}}]}\n\n')
+    def pi(req): return httpx.Response(200, text='{"message":{"content":"Hier Pi."}}\n')
     b.brains[0].http = httpx.AsyncClient(transport=httpx.MockTransport(pc))
     b.brains[1].http = httpx.AsyncClient(transport=httpx.MockTransport(pi))
     async def go(): return "".join([p async for p in b.stream([{"role": "user", "content": "x"}])])
