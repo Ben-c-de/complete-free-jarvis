@@ -1,0 +1,15 @@
+{
+  "llm_provider": "gemini",
+  "gemini_api_key": "",
+  "ollama_model": "gemma3:4b",
+  "tts_provider": "edge",
+  "tts_voice": "de-DE-ConradNeural",
+  "user_name": "",
+  "user_role": "",
+  "user_address": "Sir",
+  "city": "Berlin",
+  "spotify_track": "",
+  "browser_url": "",
+  "obsidian_inbox_path": "",
+  "apps": []
+}
