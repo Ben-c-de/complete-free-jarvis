@@ -20,46 +20,128 @@ function setState(next, text = STATUS[next]) {
 }
 
 // ---------- Gespräch anzeigen ----------
-const HELP = {
-    'Am PC': ['Öffne den Rechner', 'Was liegt auf meinem Desktop?', 'Räum meine Downloads auf', 'Mach einen Screenshot', 'Lautstärke auf 30', 'Wie geht es dem PC?'],
-    'Schreiben': ['Schreib eine Mail an Oma, dass ich Sonntag komme', 'Erstelle eine Präsentation über Solarenergie mit 6 Folien', 'Schreib einen Brief an den Vermieter wegen der Heizung', 'Notiere: Milch kaufen'],
-    'Wissen': ['Such nach den besten E-Bikes', 'Was gibt es Neues?', 'Wie wird das Wetter morgen?', 'Was siehst du auf meinem Bildschirm?', 'Was ist 17 mal 23?'],
-    'Merken und erinnern': ['Erinnere mich in 10 Minuten an die Pizza', 'Merk dir, dass ich Vegetarier bin', 'Was weißt du über mich?'],
-    'Andere KIs und Musik': ['Frag Claude, wie ich eine Firma gründe', 'Frag ChatGPT nach einem Logo-Text', 'Spiel Lofi auf YouTube', 'Nächstes Lied'],
-};
 const stream = $('stream');
 let replyNode = null;
 
 function add(node) {
-    const start = stream.querySelector('.help.start');
-    if (node.className === 'said') start?.remove();  // Beispiele bleiben bis zur ersten Frage stehen
+    const start = stream.querySelector('.start');
+    if (node.className === 'said') start?.remove();  // Startansicht bleibt bis zur ersten Frage stehen
     if (start?.isConnected) start.before(node);
     else stream.append(node);
-    while (stream.children.length > 80) stream.firstElementChild.remove();
+    while (stream.children.length > 120) stream.firstElementChild.remove();
     follow();
     return node;
 }
 
-// Neues unten zeigen. Solange die Beispiele stehen, oben bleiben.
 function follow() {
-    stream.scrollTop = stream.querySelector('.help.start') ? 0 : stream.scrollHeight;
+    stream.scrollTop = stream.scrollHeight;
 }
 
-function helpList(className = 'help') {
-    const box = el('div', className);
-    for (const [title, examples] of Object.entries(HELP)) {
-        const group = el('div');
-        group.append(el('h3', '', title));
-        for (const example of examples) {
-            const button = el('button', '', example);
+// Startansicht: kein Befehlskatalog, sondern eine offene Einladung und die letzten Arbeiten
+function showStart({ claude, recent }) {
+    stream.querySelector('.start')?.remove();
+    if (stream.querySelector('.said')) return;
+    const box = el('div', 'start');
+    if (claude) {
+        box.append(el('h1', '', 'Sag einfach, was du brauchst.'),
+            el('p', '', 'Frag, was du willst, denk laut nach oder gib mir eine ganze Aufgabe. Red so lange, wie du willst, ich warte, bis du fertig bist.'));
+    } else {
+        box.append(el('h1', '', 'Mir fehlt noch ein richtiges Gehirn.'),
+            el('p', '', 'Gerade antwortet das kleine Gratis-Modell. Das versteht einfache Befehle, denkt aber nicht wirklich mit. Schließ Jarvis und starte im Jarvis-Ordner die Datei 6_claude_verbinden, dann denkt Claude für mich.'));
+    }
+    if (recent?.length) {
+        box.append(el('h3', '', 'Zuletzt erstellt'));
+        for (const { id, name } of recent) {
+            const button = el('button', '', name);
             button.type = 'button';
-            button.onclick = () => submit(example);
-            group.append(button);
+            button.onclick = () => press(id);
+            box.append(button);
         }
-        box.append(group);
+    }
+    stream.append(box);
+}
+
+// ---------- Formatierter Text ----------
+// Baut nur eigene Elemente und setzt Text ein, fremdes HTML kann so nichts ausführen
+function inline(node, text) {
+    const pattern = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>)]+)|(?<![*\w])\*(?!\s)([^*]+?)\*(?!\w)/g;
+    let end = 0;
+    for (const m of text.matchAll(pattern)) {
+        node.append(text.slice(end, m.index));
+        if (m[1]) node.append(el('strong', '', m[1]));
+        else if (m[2]) node.append(el('code', '', m[2]));
+        else if (m[6]) node.append(el('em', '', m[6]));
+        else {
+            const link = el('a', '', m[3] || m[5].replace(/^https?:\/\/(www\.)?/, ''));
+            link.href = m[4] || m[5];
+            link.target = '_blank';
+            link.rel = 'noreferrer noopener';
+            node.append(link);
+        }
+        end = m.index + m[0].length;
+    }
+    node.append(text.slice(end));
+    return node;
+}
+
+function markdown(source) {
+    const box = el('div', 'text');
+    const lines = source.replace(/\r/g, '').split('\n');
+    const isTable = line => /^\s*\|.*\|\s*$/.test(line || '');
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        let m;
+        if (/^\s*```/.test(line)) {
+            const code = [];
+            while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+            const pre = el('pre');
+            pre.append(el('code', '', code.join('\n')));
+            box.append(pre);
+        } else if (isTable(line)) {
+            const table = el('table');
+            let head = true;
+            for (; isTable(lines[i]); i++) {
+                if (/^[\s|:-]+$/.test(lines[i])) continue;
+                const row = el('tr');
+                for (const cell of lines[i].trim().replace(/^\||\|$/g, '').split('|')) row.append(inline(el(head ? 'th' : 'td'), cell.trim()));
+                table.append(row);
+                head = false;
+            }
+            i--;
+            const wrap = el('div', 'wide');
+            wrap.append(table);
+            box.append(wrap);
+        } else if ((m = line.match(/^(#{1,6})\s+(.+)/))) {
+            box.append(inline(el(m[1].length < 3 ? 'h4' : 'h5'), m[2]));
+        } else if ((m = line.match(/^(\s*)(?:[-*•]|(\d+)[.)])\s+(.+)/))) {
+            const kind = m[2] ? 'OL' : 'UL';
+            let list = box.lastElementChild;
+            if (list?.tagName !== kind) {
+                list = el(kind.toLowerCase());
+                if (m[2]) list.start = Number(m[2]);
+                box.append(list);
+            }
+            const item = inline(el('li'), m[3]);
+            if (m[1].length > 1) item.className = 'sub';
+            list.append(item);
+        } else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+            box.append(el('hr'));
+        } else if (line.trim()) {
+            box.append(inline(el('p'), line.replace(/^>\s?/, '')));
+        }
     }
     return box;
 }
+
+let stepsNode = null;
+function showStep(text) {
+    if (!stepsNode?.isConnected) stepsNode = add(el('ul', 'steps'));
+    if (stepsNode.lastElementChild?.textContent !== text) stepsNode.append(el('li', '', text));
+    replyNode = null;
+    follow();
+}
+
+const press = id => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ button: id }));
 
 function showReply(text) {
     if (!replyNode?.isConnected) replyNode = add(el('p', 'reply', text));
@@ -68,8 +150,7 @@ function showReply(text) {
 }
 
 function showCard(card) {
-    if (card.help) { add(helpList()); return; }
-    const box = el('div', 'card');
+    const box = el('div', card.code ? 'card approve' : 'card');
     if (card.title) box.append(el('h3', '', card.title));
     if (card.lines?.length) {
         const list = el('ul');
@@ -77,11 +158,13 @@ function showCard(card) {
         box.append(list);
     }
     if (card.text) box.append(el('p', 'long', card.text));
+    if (card.code) box.append(el('pre', '', card.code));
+    if (card.markdown) box.append(markdown(card.markdown));
     const actions = el('div', 'actions');
     for (const { id, label } of card.buttons || []) {
         const button = el('button', '', label);
         button.type = 'button';
-        button.onclick = () => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ button: id }));
+        button.onclick = () => { press(id); if (asking) { asking = false; actions.remove(); } };
         actions.append(button);
     }
     if (card.copy) {
@@ -95,7 +178,7 @@ function showCard(card) {
     }
     box.append(actions);
     add(box);
-    replyNode = null;
+    replyNode = stepsNode = null;
 }
 
 // ---------- Verbindung ----------
@@ -103,6 +186,8 @@ let ws;
 let started = false;
 let turn = 0;        // jede Anfrage hat eine Nummer, veraltete Antworten werden verworfen
 let busy = false;
+let asking = false;    // Jarvis wartet auf eine Freigabe
+const held = [];       // Meldungen, die warten, bis der Nutzer ausgeredet hat
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
@@ -117,17 +202,23 @@ function connect() {
         if (data.type === 'hello') showSettings(data);
         else if (data.type === 'weather') showWeather(data);
         else if (data.type === 'status') { if (busy && !playing) setState('thinking', data.text); }
+        else if (data.type === 'step') { showStep(data.text); if (busy && !playing) setState('thinking', 'Ich arbeite daran'); }
+        else if (data.type === 'ask') { asking = true; if (!playing) resume(); }
         else if (data.type === 'card') showCard(data.card);
         else if (data.type === 'response') {
+            // Von selbst gemeldet: nicht dazwischenreden
+            if (!data.turn && (draft || busy || playing)) { held.push(data); return; }
             queue.push(data);
             if (!playing) playNext();
         } else if (data.type === 'done') {
-            busy = false;
+            busy = asking = false;
+            stepsNode = null;
+            if (draft === sentText) clearDraft();
             if (!playing) resume();
         }
     };
     ws.onclose = () => {
-        busy = false;
+        busy = asking = false;
         stopListening();
         setState('connecting', 'Verbindung verloren');
         setTimeout(connect, 2000);
@@ -139,29 +230,47 @@ function request(message) {
     turn += 1;
     ws.send(JSON.stringify({ ...message, turn }));
     busy = true;
-    replyNode = null;
-    stopListening();
+    asking = false;
+    replyNode = stepsNode = null;
     setState('thinking');
     return true;
 }
 
-function submit(text) {
-    if (playing || busy) interrupt();
+let saidNode = null;
+function submit(text, more = false) {
+    if (asking && busy) {
+        ws.send(JSON.stringify({ reply: text }));
+        asking = false;
+        add(el('p', 'said', text));
+        clearDraft();
+        setState('thinking');
+        return true;
+    }
+    if (playing || busy) interrupt(true);
     if (!request({ text })) return false;
-    add(el('p', 'said', text));
+    // Weitergeredet, bevor eine Antwort kam: derselbe Satz, nicht zwei
+    if (more && saidNode?.isConnected) saidNode.textContent = text;
+    else saidNode = add(el('p', 'said', text));
+    sentAt = Date.now();
     $('heard').textContent = '';
+    startListening();
     return true;
 }
 
-function interrupt() {
+function interrupt(quiet = false) {
     if (busy) ws.send(JSON.stringify({ stop: true }));
     turn += 1;  // was jetzt noch kommt, gehört zur alten Antwort
-    busy = false;
+    busy = asking = false;
     queue.length = 0;
     currentAudio?.pause();
     window.speechSynthesis?.cancel();
-    if (finishCurrent) finishCurrent();
-    else resume();
+    const finish = finishCurrent;
+    finishCurrent = null;
+    playing = false;
+    currentAudio = null;
+    speech += 1;
+    finish?.();
+    if (!quiet) resume();
 }
 
 // ---------- Sprechen ----------
@@ -209,28 +318,35 @@ async function audioReady() {
     });
 }
 
+let speech = 0;  // zählt hoch, damit eine abgebrochene Wiedergabe nichts mehr auslöst
 async function playNext() {
     finishCurrent = null;
     const item = queue.shift();
     if (!item) {
         playing = false;
-        if (busy) setState('thinking');
+        if (busy && !asking) { setState('thinking'); startListening(); }
         else resume();
         return;
     }
+    if (!playing) {
+        clearDraft();
+        restartListening();
+    }
     playing = true;
-    stopListening();
+    const own = ++speech;
     let done = false;
     const finish = () => {
         if (done) return;
         done = true;
+        if (own !== speech) return;
         currentAudio = null;
         playNext();
     };
     finishCurrent = finish;
     showReply(item.text);
+    spokenNow = `${spokenNow} ${item.text}`.slice(-600);
     await audioReady();
-    if (done) return;
+    if (done || own !== speech) return;
     setState('speaking');
     if (item.audio) playAudio(item.audio, finish);
     else speakInBrowser(item.text, finish);
@@ -266,13 +382,83 @@ function speakInBrowser(text, finish) {
 // ---------- Zuhören ----------
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const NAME = /\b(jarvis|jarwis|dscharvis|dschawis|tscharwis|java's)\b/i;
-const PAUSE = 900;       // so lange still, dann gilt der Satz als fertig
+const STOP = /\b(stopp?|jarvis|jarwis|warte|halt|moment|ruhe|sei still)\b/gi;
+// Endet der Satz so, kommt fast sicher noch etwas
+const OPEN_END = /(?:,|\b(?:und|oder|aber|also|dass|weil|wenn|ob|der|die|das|den|dem|ein|eine|einen|einem|einer|mit|für|von|zu|zum|zur|im|in|an|auf|über|bei|aus|nach|wie|als|sondern|damit|dann|noch|mein|meine|meinen|ich|er|sie|es|soll|kann|möchte|will|äh|ähm|hm|quasi|irgendwie|zum beispiel))$/i;
+// Kurze Handgriffe brauchen keine Bedenkzeit
+const QUICK = /^(?:jarvis,? )?(?:bitte )?(?:stopp?|pause|weiter|ja|nein|(?:mach )?(?:lauter|leiser)|nächstes lied|wie spät ist es|wie viel uhr ist es|ausführen|(?:öffne|starte|schließe?) [\wäöüß.-]+)$/i;
+const PATIENCE = { kurz: 1300, normal: 2200, lang: 3800 };
+const MERGE = 6000;      // so lange nach dem Absenden zählt Weiterreden noch zum selben Satz
+
 let recognition = null;
 let listening = false;
 let paused = false;
 let micBlocked = false;
 let lastAnswer = 0;
 let settle;
+let draft = '';          // was gerade gesagt wird, auch über Sprechpausen hinweg
+let kept = '';           // Teil davon aus früheren Abschnitten der Erkennung
+let from = 0;            // ab hier zählen die Ergebnisse des laufenden Abschnitts
+let count = 0;
+let sentText = '';
+let sentAt = 0;
+let spokenNow = '';
+
+const words = text => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+
+function clearDraft() {
+    clearTimeout(settle);
+    draft = kept = sentText = '';
+    from = count;
+    $('heard').textContent = '';
+}
+
+function patience(text) {
+    if (QUICK.test(text.trim())) return 650;
+    const base = PATIENCE[localStorage.getItem('patience')] || PATIENCE.normal;
+    return OPEN_END.test(text.trim()) ? base + 1800 : base;
+}
+
+function heard(text) {
+    // Er spricht gerade: nur ein deutliches Stoppwort unterbricht ihn, sein eigenes Echo nicht
+    if (playing) {
+        const own = words(spokenNow);
+        if ($('barge').checked && (text.match(STOP) || []).some(word => !own.includes(words(word)))) {
+            clearDraft();
+            interrupt();
+            restartListening();
+        }
+        return;
+    }
+    // Zwischenruf bei längerer Arbeit
+    if (busy && !asking && Date.now() - sentAt > MERGE) {
+        if (/^(?:jarvis,? )?(?:stopp?|abbrechen|halt|vergiss es)\b/i.test(text)) { clearDraft(); interrupt(); }
+        return;
+    }
+    // Kurz nach einer Antwort geht das Gespräch auch ohne Namen weiter
+    if ($('wake').checked && !busy && !asking && !NAME.test(text) && Date.now() - lastAnswer > 15000) return;
+    if (words(text) === words(draft)) return;  // nur die Endfassung desselben Satzes
+    draft = text;
+    if (busy && !asking) {
+        if (words(text) === words(sentText)) return;
+        // Es geht weiter, obwohl der Satz schon fertig schien: alles anhalten und weiter zuhören
+        ws.send(JSON.stringify({ stop: true }));
+        turn += 1;
+        busy = false;
+        queue.length = 0;
+        setState('listening');
+    }
+    $('heard').textContent = text;
+    clearTimeout(settle);
+    settle = setTimeout(finishSentence, patience(text));
+}
+
+function finishSentence() {
+    if (!draft || playing || (busy && !asking)) return;
+    const more = Boolean(sentText);
+    sentText = draft;
+    if (!submit(draft, more)) sentText = '';
+}
 
 if (SpeechRecognition) {
     recognition = new SpeechRecognition();
@@ -280,21 +466,18 @@ if (SpeechRecognition) {
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = event => {
-        if (busy || playing || !listening) return;
-        const results = [...event.results].slice(event.resultIndex);
-        const text = results.map(r => r[0].transcript).join(' ').trim();
-        if (!text) return;
-        // Kurz nach einer Antwort geht das Gespräch auch ohne Namen weiter
-        if ($('wake').checked && !NAME.test(text) && Date.now() - lastAnswer > 15000) return;
-        $('heard').textContent = text;
-        clearTimeout(settle);
-        // Nicht auf die Endfassung von Chrome warten: spart rund eine Sekunde
-        if (results.every(r => r.isFinal)) submit(text);
-        else settle = setTimeout(() => { if (listening && !busy && !playing) submit(text); }, PAUSE);
+        if (!listening) return;
+        count = event.results.length;
+        const now = [...event.results].slice(from).map(r => r[0].transcript.trim()).filter(Boolean).join(' ');
+        const text = `${kept} ${now}`.trim();
+        if (text) heard(text);
     };
     recognition.onend = () => {
         listening = false;
-        setTimeout(startListening, 200);
+        // Chrome beendet die Erkennung regelmäßig von selbst: Angefangenes behalten
+        kept = draft;
+        from = count = 0;
+        setTimeout(startListening, 120);
     };
     recognition.onerror = event => {
         if (event.error === 'not-allowed') {
@@ -307,15 +490,17 @@ if (SpeechRecognition) {
 
 function resume() {
     lastAnswer = Date.now();
+    if (held.length && !draft && !busy && !playing) { queue.push(...held.splice(0)); playNext(); return; }
     if (!recognition) { setState('idle', 'Zum Zuhören bitte Google Chrome installieren'); return; }
     if (micBlocked) { setState('idle', 'Mikrofon ist blockiert'); return; }
     if (paused) { setState('idle'); return; }
-    setState('listening', $('wake').checked ? 'Sag „Jarvis“' : STATUS.listening);
-    startListening();
+    if (!draft) restartListening();  // was von seiner eigenen Stimme übrig ist, verwerfen
+    setState('listening', asking ? 'Darf ich?' : $('wake').checked ? 'Sag „Jarvis“' : STATUS.listening);
 }
 
 function startListening() {
-    if (!recognition || listening || playing || busy || paused || micBlocked || ws.readyState !== WebSocket.OPEN) return;
+    if (!recognition || listening || paused || micBlocked || ws.readyState !== WebSocket.OPEN) return;
+    if (playing && !$('barge').checked) return;
     try {
         recognition.start();
         listening = true;
@@ -329,10 +514,15 @@ function stopListening() {
     recognition.abort();
 }
 
+function restartListening() {
+    if (listening) stopListening();  // startet über onend neu
+    else startListening();
+}
+
 $('orb').addEventListener('click', () => {
     if (playing || busy) { interrupt(); return; }
     paused = !paused;
-    if (paused) stopListening();
+    if (paused) { stopListening(); clearDraft(); }
     resume();
 });
 
@@ -341,15 +531,13 @@ function showWeather({ city, weather }) {
     $('weather').textContent = weather ? `${city}, ${weather.temp} °C, ${weather.description}` : '';
 }
 
-function showSettings({ voices, voice, models, model, provider, claude }) {
+function showSettings({ voices, voice, brains, brain, claude, recent }) {
     $('voice').replaceChildren(...Object.entries(voices).map(([id, name]) => new Option(name, id, false, id === voice)));
-    $('model').replaceChildren(...models.map(name => new Option(name, name, false, name === model)));
-    $('model-note').textContent = provider === 'ollama'
-        ? 'Hier stehen alle Modelle, die du mit Ollama geladen hast. Kleinere antworten schneller, größere klüger.'
-        : 'Google Gemini, eingestellt in 1_installieren.';
-    $('claude-note').textContent = claude
-        ? 'Claude ist verbunden. Sag „Frag Claude …“ oder häng „mit Claude“ an einen Schreibauftrag.'
-        : '„Frag Claude …“ öffnet Claude im Browser. Für Antworten direkt hier muss Claude Code installiert sein, siehe README.';
+    $('brain').replaceChildren(...Object.entries(brains).map(([id, name]) => new Option(name, id, false, id === brain)));
+    $('brain-note').textContent = claude
+        ? 'Claude läuft über dein Abo und teilt sich das Limit mit der Claude-App.'
+        : 'Für ein richtig kluges Gehirn: 6_claude_verbinden starten.';
+    showStart({ claude, recent });
 }
 
 function tick() {
@@ -361,19 +549,23 @@ setInterval(tick, 1000);
 $('composer').addEventListener('submit', event => {
     event.preventDefault();
     const text = $('input').value.trim();
-    if (text && submit(text)) $('input').value = '';
+    if (!text) return;
+    clearDraft();
+    if (submit(text)) $('input').value = '';
 });
 $('voice').addEventListener('change', event => { if (playing || busy) interrupt(); request({ voice: event.target.value }); });
-$('model').addEventListener('change', event => { if (playing || busy) interrupt(); request({ model: event.target.value }); });
+$('brain').addEventListener('change', event => { if (playing || busy) interrupt(); request({ brain: event.target.value }); });
 $('wake').checked = localStorage.getItem('wake') === '1';
 $('wake').addEventListener('change', event => {
     localStorage.setItem('wake', event.target.checked ? '1' : '0');
     if (!busy && !playing) resume();
 });
-$('open-help').addEventListener('click', () => add(helpList()));
+$('patience').value = localStorage.getItem('patience') || 'normal';
+$('patience').addEventListener('change', event => localStorage.setItem('patience', event.target.value));
+$('barge').checked = localStorage.getItem('barge') !== '0';
+$('barge').addEventListener('change', event => localStorage.setItem('barge', event.target.checked ? '1' : '0'));
 $('open-panel').addEventListener('click', () => $('panel').showModal());
 $('close-panel').addEventListener('click', () => $('panel').close());
 $('panel').addEventListener('click', event => { if (event.target === $('panel')) $('panel').close(); });
 
-stream.append(helpList('help start'));
 connect();

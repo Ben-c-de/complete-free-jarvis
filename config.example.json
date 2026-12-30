@@ -1,4 +1,7 @@
 {
+  "gehirn": "lokal",
+  "claude_modell": "sonnet",
+  "claude_zusatzkosten": false,
   "llm_provider": "gemini",
   "gemini_api_key": "",
   "ollama_model": "gemma3:4b",

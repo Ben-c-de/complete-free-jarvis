@@ -8,3 +8,4 @@ config.json
 *.neu
 pi/modelle/
 gedaechtnis.json*
+entwuerfe/

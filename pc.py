@@ -1,6 +1,7 @@
 """Jarvis - Zugriff auf den Windows-PC: Programme, Dateien, Lautstaerke, Fenster, Zustand.
 
-Bewusst nicht enthalten: Dateien loeschen, beliebige Befehle ausfuehren.
+Bewusst nicht enthalten: Dateien loeschen. Freie Befehle nur ueber run_approved(), das werkzeuge.py
+ausschliesslich nach einer Freigabe durch den Nutzer aufruft.
 """
 
 import ctypes
@@ -27,6 +28,11 @@ def powershell(script: str, timeout: float = 15, **values) -> str:
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + script],
         env=env, capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return result.stdout.decode("utf-8", "replace").strip()
+
+
+def run_approved(command: str) -> str:
+    """Vom Nutzer freigegebenen Befehl ausfuehren und die Ausgabe zurueckgeben."""
+    return powershell("try { & ([ScriptBlock]::Create($env:J_BEFEHL)) 2>&1 | Out-String -Width 200 } catch { \"Fehler: $_\" }", 300, befehl=command)
 
 
 def press(*codes: int, times: int = 1):

@@ -25,12 +25,11 @@
 
     <section class="work" aria-label="Gespräch">
         <div class="bar">
-            <button type="button" id="open-help">Was kannst du?</button>
             <button type="button" id="open-panel">Einstellungen</button>
         </div>
         <div id="stream" aria-live="polite"></div>
         <form id="composer">
-            <input id="input" type="text" autocomplete="off" placeholder="Sprich einfach oder schreib hier" aria-label="Nachricht an Jarvis">
+            <input id="input" type="text" autocomplete="off" placeholder="Oder schreib hier" aria-label="Nachricht an Jarvis">
             <button type="submit">Senden</button>
         </form>
     </section>
@@ -44,14 +43,24 @@
             <select id="voice"></select>
         </label>
         <label class="field">Gehirn
-            <select id="model"></select>
-            <small id="model-note"></small>
+            <select id="brain"></select>
+            <small id="brain-note"></small>
+        </label>
+        <label class="field">Wie lange er wartet, wenn du eine Pause machst
+            <select id="patience">
+                <option value="kurz">Kurz, für schnelle Gespräche</option>
+                <option value="normal">Normal</option>
+                <option value="lang">Lang, zum Nachdenken beim Reden</option>
+            </select>
+        </label>
+        <label class="check">
+            <input type="checkbox" id="barge">
+            <span>Mit „Stopp“ oder „Jarvis“ unterbreche ich ihn</span>
         </label>
         <label class="check">
             <input type="checkbox" id="wake">
             <span>Nur antworten, wenn ich „Jarvis“ sage</span>
         </label>
-        <p class="note" id="claude-note"></p>
     </dialog>
     <script src="/static/orb.js?v={version}"></script>
     <script src="/static/main.js?v={version}"></script>

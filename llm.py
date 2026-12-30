@@ -164,6 +164,12 @@ class LLM:
             names = []
         return names if self.models[0] in names else [self.models[0], *names]
 
+    async def is_running(self) -> bool:
+        try:
+            return (await self.http.get(f"{self.base}/api/tags", timeout=2)).status_code == 200
+        except httpx.HTTPError:
+            return False
+
     async def where(self) -> str:
         """Rechnet Ollama auf der Grafikkarte oder nur auf dem Prozessor?"""
         if self.provider != "ollama":

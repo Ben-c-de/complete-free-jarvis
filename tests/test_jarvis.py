@@ -311,7 +311,7 @@ def test_new_question_cancels_old_answer(monkeypatch):
 
 def test_claude_cli(monkeypatch, tmp_path):
     fake = tmp_path / "claude"
-    fake.write_text('#!/bin/sh\nread q\necho "Du fragtest: $q Schluessel:$ANTHROPIC_API_KEY."\n'); fake.chmod(0o755)
+    fake.write_text('#!/bin/sh\nread q\necho "{\\"result\\": \\"Du fragtest: $q Schluessel:$ANTHROPIC_API_KEY.\\"}"\n'); fake.chmod(0o755)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "geheim")
     monkeypatch.setattr(befehle.Claude, "program", staticmethod(lambda: str(fake)))
     texts, seen = talk(monkeypatch, [], "Frag Claude, wie ich eine Firma gründe")

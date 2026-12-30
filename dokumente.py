@@ -1,6 +1,7 @@
 """Jarvis - Praesentationen, Word-Dokumente, E-Mail-Entwuerfe und Dateien lesen."""
 
 import os
+import re
 from urllib.parse import quote, urlencode
 
 TEXT = {"type": "string"}
@@ -44,85 +45,23 @@ def mail_links(to: str, subject: str, text: str) -> tuple[str, str]:
     return program, gmail
 
 
-# ---------- PowerPoint ----------
-THEMES = [("10243E", "4FC3F7", "EAF4FB"), ("2B1B3D", "FF9E6D", "F8F0F4"), ("12382F", "F2C14E", "EEF5EF"), ("3A1620", "7CC6C3", "FAF1EF")]
-
-
-def write_deck(data: dict, path: str) -> int:
-    from pptx import Presentation
-    from pptx.dml.color import RGBColor
-    from pptx.enum.shapes import MSO_SHAPE
-    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-    from pptx.util import Inches, Pt
-
-    title = str(data.get("titel") or "Präsentation")
+# ---------- PowerPoint aus dem kleinen Modell ----------
+def simple_deck(data: dict) -> dict:
+    """Schlichte Gliederung (kleines lokales Modell) in das Format von folien.py bringen."""
     slides = [s for s in data.get("folien") or [] if isinstance(s, dict) and s.get("titel")]
     if not slides:
         raise ValueError("keine Folien")
-    dark, accent, light = (RGBColor.from_string(c) for c in THEMES[sum(map(ord, title)) % len(THEMES)])
-    deck = Presentation()
-    deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
-    title_layout, content_layout = deck.slide_layouts[0], deck.slide_layouts[1]
-
-    def paint(slide, color):
-        slide.background.fill.solid()
-        slide.background.fill.fore_color.rgb = color
-
-    def place(shape, left, top, width, height):
-        shape.left, shape.top, shape.width, shape.height = (Inches(v) for v in (left, top, width, height))
-
-    def write(shape, paragraphs, size, color, bold=False, gap=0):
-        frame = shape.text_frame
-        frame.word_wrap = True
-        for i, text in enumerate(paragraphs):
-            p = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
-            p.space_after = Pt(gap)
-            run = p.add_run()
-            run.text = str(text)
-            run.font.size, run.font.bold, run.font.name, run.font.color.rgb = Pt(size), bold, "Segoe UI", color
-
-    def bar(slide, left, top, width, height):
-        shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, *(Inches(v) for v in (left, top, width, height)))
-        shape.fill.solid()
-        shape.fill.fore_color.rgb = accent
-        shape.line.fill.background()
-        shape.shadow.inherit = False
-
-    cover = deck.slides.add_slide(title_layout)
-    paint(cover, dark)
-    bar(cover, 0, 0, 0.35, 7.5)
-    place(cover.shapes.title, 1.2, 1.7, 10.8, 2.6)
-    cover.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
-    write(cover.shapes.title, [title], 48 if len(title) < 45 else 38, light, True)
-    place(cover.placeholders[1], 1.2, 4.5, 10.8, 1.4)
-    write(cover.placeholders[1], [data.get("untertitel") or ""], 22, accent)
-
-    for number, item in enumerate(slides, 1):
-        last = number == len(slides)
-        ground, ink = (dark, light) if last else (light, dark)
-        points = [str(p) for p in (item.get("punkte") or [])][:6]
-        slide = deck.slides.add_slide(content_layout)
-        paint(slide, ground)
-        # Titel links, Punkte rechts: gut lesbar und nicht die uebliche Standardfolie
-        place(slide.shapes.title, 0.8, 0.9, 4.3, 5.2)
-        slide.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.TOP
-        write(slide.shapes.title, [item["titel"]], 32 if len(str(item["titel"])) < 50 else 26, ink, True)
-        bar(slide, 5.55, 0.95, 0.06, 5.6)
-        body = slide.placeholders[1]
-        place(body, 6.0, 0.85, 6.5, 5.8)
-        body.text_frame.vertical_anchor = MSO_ANCHOR.TOP
-        write(body, points, 28 if sum(map(len, points)) < 210 else 22 if sum(map(len, points)) < 380 else 18, ink, gap=22)
-        box = slide.shapes.add_textbox(*(Inches(v) for v in (0.8, 6.6, 2, 0.4)))
-        write(box, [f"{number} von {len(slides)}"], 12, ink)
-        slide.notes_slide.notes_text_frame.text = str(item.get("notiz") or "")
-        for shape in (slide.shapes.title, body):
-            for p in shape.text_frame.paragraphs:
-                p.alignment = PP_ALIGN.LEFT
-    for shape in (cover.shapes.title, cover.placeholders[1]):
-        for p in shape.text_frame.paragraphs:
-            p.alignment = PP_ALIGN.LEFT
-    deck.save(path)
-    return len(slides) + 1
+    title = str(data.get("titel") or "Präsentation")
+    looks = [("10243E", "F5F9FC", "3FA9DC", "Georgia", "Segoe UI"), ("2B1B3D", "FBF6F9", "F07F4F", "Bahnschrift", "Corbel"),
+             ("12382F", "F5F8F2", "D9A02B", "Constantia", "Candara"), ("3A1620", "FBF5F2", "3E9C98", "Trebuchet MS", "Calibri")]
+    dark, pale, accent, head, body = looks[sum(map(ord, title)) % len(looks)]
+    built = [{"art": "titel", "titel": title, "text": str(data.get("untertitel") or ""), "notiz": ""}]
+    for item in slides:
+        points = [str(p) for p in item.get("punkte") or []][:5]
+        built.append({"art": "schluss" if item is slides[-1] else "punkte", "titel": str(item["titel"]), "notiz": str(item.get("notiz") or ""),
+                      "punkte": [{"kurz": p} for p in points]})
+    return {"titel": title, "design": {"dunkel": dark, "hell": pale, "akzent": accent, "schrift_titel": head, "schrift_text": body,
+                                       "stimmung": "hell", "motiv": "kante"}, "folien": built}
 
 
 # ---------- Word ----------
@@ -152,22 +91,152 @@ def write_document(data: dict, path: str):
     doc.save(path)
 
 
+INLINE = re.compile(r"\*\*(.+?)\*\*|(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)|`(.+?)`|\[([^\]]+)\]\((https?://[^)\s]+)\)")
+
+
+def write_markdown(title: str, text: str, path: str, with_title: bool = True):
+    """Text mit einfacher Markdown-Gliederung als gestaltetes Word-Dokument."""
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt, RGBColor
+
+    doc = Document()
+    section = doc.sections[0]
+    section.page_width, section.page_height = Cm(21), Cm(29.7)
+    section.left_margin = section.right_margin = Cm(2.5)
+    section.top_margin = section.bottom_margin = Cm(2.3)
+    ink = RGBColor(0x1B, 0x33, 0x55)
+    for name, size, before, after in (("Normal", 11, 0, 8), ("Title", 26, 0, 14), ("Heading 1", 17, 18, 6), ("Heading 2", 13.5, 14, 4), ("Heading 3", 11.5, 10, 3)):
+        style = doc.styles[name]
+        style.font.name, style.font.size = "Calibri", Pt(size)
+        fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
+        for key in list(fonts.attrib):
+            if "heme" in key:
+                del fonts.attrib[key]
+        style.paragraph_format.space_before, style.paragraph_format.space_after = Pt(before), Pt(after)
+        if name != "Normal":
+            style.font.color.rgb, style.font.bold = ink, True
+    doc.styles["Normal"].paragraph_format.line_spacing = 1.15
+
+    def fill(paragraph, line):
+        end = 0
+        for m in INLINE.finditer(line):
+            paragraph.add_run(line[end:m.start()])
+            run = paragraph.add_run(m[1] or m[2] or m[3] or (f"{m[4]} ({m[5]})" if m[4] != m[5] else m[4]))
+            run.bold, run.italic = bool(m[1]) or None, bool(m[2]) or None
+            if m[3]:
+                run.font.name = "Consolas"
+            end = m.end()
+        paragraph.add_run(line[end:])
+        return paragraph
+
+    if with_title:
+        doc.add_paragraph(title, style="Title")
+    lines, i = text.replace("\r", "").split("\n"), 0
+    while i < len(lines):
+        line = lines[i].rstrip()
+        i += 1
+        if re.match(r"^\s*\|.*\|\s*$", line):
+            rows = [line]
+            while i < len(lines) and re.match(r"^\s*\|.*\|\s*$", lines[i]):
+                rows.append(lines[i])
+                i += 1
+            cells = [[c.strip() for c in row.strip().strip("|").split("|")] for row in rows if not re.fullmatch(r"[\s|:\-]+", row)]
+            if not cells:
+                continue
+            table = doc.add_table(len(cells), max(map(len, cells)), style="Table Grid")
+            for y, row in enumerate(cells):
+                for x, cell in enumerate(row):
+                    paragraph = fill(table.cell(y, x).paragraphs[0], cell)
+                    paragraph.paragraph_format.space_after = Pt(3)
+                    if y == 0:
+                        for run in paragraph.runs:
+                            run.bold = True
+                        shade = OxmlElement("w:shd")
+                        shade.set(qn("w:val"), "clear")
+                        shade.set(qn("w:fill"), "E3EAF4")
+                        table.cell(y, x)._tc.get_or_add_tcPr().append(shade)
+            doc.add_paragraph()
+        elif not line.strip() or re.fullmatch(r"\s*(?:-{3,}|\*{3,})\s*", line):
+            continue
+        elif m := re.match(r"^(#{1,6})\s+(.+)", line):
+            if not (with_title and i <= 2 and m[2].strip() == title):
+                doc.add_paragraph(re.sub(r"\*\*", "", m[2]), style=f"Heading {min(3, len(m[1]))}")
+        elif m := re.match(r"^\s*[-*•]\s+(.+)", line):
+            fill(doc.add_paragraph(style="List Bullet"), m[1]).paragraph_format.space_after = Pt(3)
+        elif m := re.match(r"^\s*(\d+[.)])\s+(.+)", line):
+            paragraph = fill(doc.add_paragraph(), f"{m[1]}\t{m[2]}")
+            paragraph.paragraph_format.left_indent, paragraph.paragraph_format.first_line_indent = Cm(.9), Cm(-.9)
+            paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(.9))
+            paragraph.paragraph_format.space_after = Pt(3)
+        else:
+            paragraph = fill(doc.add_paragraph(), line.strip())
+            # Direkt folgende Zeilen gehoeren dazu, z. B. eine Anschrift
+            while i < len(lines) and lines[i].strip() and not re.match(r"^\s*(?:#{1,6}\s|[-*•]\s|\d+[.)]\s|\||-{3,})", lines[i]):
+                paragraph.add_run().add_break()
+                fill(paragraph, lines[i].strip())
+                i += 1
+    doc.core_properties.title = title
+    doc.save(path)
+
+
+# ---------- Excel ----------
+def write_table(title: str, columns: list, rows: list, path: str):
+    """Tabelle mit Kopfzeile, Filter und passenden Spaltenbreiten. Zellen mit = sind Formeln."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = re.sub(r"[\[\]:*?/\\]", " ", title)[:31].strip() or "Tabelle"
+    sheet.append([str(c) for c in columns])
+    for row in rows:
+        # Formeln duerfen nichts nachladen oder starten
+        sheet.append([f"'{c}" if isinstance(c, str) and c.startswith("=") and re.search(r"WEBSERVICE|HYPERLINK|IMPORT|\||\[", c, re.I) else c for c in row])
+    for cell in sheet[1]:
+        cell.font, cell.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1B3355")
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+    for i in range(1, len(columns) + 1):
+        longest = max(len(str(sheet.cell(y, i).value or "")) for y in range(1, sheet.max_row + 1))
+        sheet.column_dimensions[get_column_letter(i)].width = min(60, max(10, longest + 3))
+        for y in range(2, sheet.max_row + 1):
+            sheet.cell(y, i).alignment = Alignment(vertical="top", wrap_text=longest > 55)
+            if isinstance(sheet.cell(y, i).value, float):
+                sheet.cell(y, i).number_format = "#,##0.00"
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{sheet.max_row}"
+    book.save(path)
+
+
 # ---------- Dateien lesen ----------
-READABLE = (".txt", ".md", ".csv", ".log", ".docx", ".pptx", ".pdf")
+READABLE = (".txt", ".md", ".csv", ".log", ".html", ".json", ".docx", ".pptx", ".pdf", ".xlsx")
 
 
-def read_file(path: str, limit: int = 6000) -> str:
+def read_file(path: str, limit: int = 6000, pages: int = 8) -> str:
     """Text einer Datei, hoechstens die ersten Seiten."""
     ending = os.path.splitext(path)[1].lower()
     if ending == ".pdf":
         from pypdf import PdfReader
-        text = "\n".join((page.extract_text() or "") for page in PdfReader(path).pages[:8])
+        text = "\n".join((page.extract_text() or "") for page in PdfReader(path).pages[:pages])
     elif ending == ".docx":
         from docx import Document
-        text = "\n".join(p.text for p in Document(path).paragraphs)
+        doc = Document(path)
+        text = "\n".join([p.text for p in doc.paragraphs] + [" | ".join(c.text for c in row.cells) for t in doc.tables for row in t.rows])
     elif ending == ".pptx":
         from pptx import Presentation
         text = "\n".join(s.text_frame.text for slide in Presentation(path).slides for s in slide.shapes if s.has_text_frame)
+    elif ending == ".xlsx":
+        from openpyxl import load_workbook
+        book, rows = load_workbook(path, read_only=True, data_only=True), []
+        for sheet in book.worksheets:
+            rows.append(f"Blatt {sheet.title}")
+            for row in sheet.iter_rows(max_row=400, values_only=True):
+                if any(c is not None for c in row):
+                    rows.append(" | ".join("" if c is None else str(c) for c in row))
+        book.close()
+        text = "\n".join(rows)
     elif ending in READABLE:
         with open(path, "rb") as f:
             raw = f.read(limit * 4)

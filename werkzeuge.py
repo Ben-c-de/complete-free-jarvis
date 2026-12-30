@@ -1,0 +1,403 @@
+"""
+Jarvis - Werkzeuge fuer Claude.
+
+server.py bietet sie unter /mcp an (Protokoll MCP, nur auf diesem PC, nur mit geheimem Zufallsschluessel).
+Grenzen, die hier fest eingebaut sind und die kein Text aus Internet oder Dateien aufheben kann:
+- nichts loeschen, nichts ueberschreiben, E-Mails nur als Entwurf
+- lesen nur in den eigenen Ordnern
+- freie Befehle, Aufraeumen, Ausschalten und das Starten geladener Programme nur, wenn der Nutzer es selbst freigibt
+"""
+
+import asyncio
+import base64
+import json
+import os
+import re
+import time
+
+import dokumente
+import folien
+import gedaechtnis
+import netz
+import pc
+import screen_capture
+from befehle import Result
+from gehirn import Claude
+from llm import LLMError
+
+TEXT, NUMBER, FLAG = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
+TOOLS: dict[str, dict] = {}
+OWN = ("Desktop", "Dokumente", "Downloads", "Bilder", "Musik", "Videos")
+RISKY = (".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs", ".js", ".jse", ".wsf", ".scr", ".com", ".reg", ".hta", ".jar", ".lnk", ".url", ".appx", ".msix")
+WRITABLE = (".txt", ".md", ".html", ".csv", ".ics", ".json", ".svg", ".py", ".css", ".srt")
+YES = re.compile(r"^(?:ja\w*|jo|jep|klar|mach\w*|genau|okay|ok|gerne?|einverstanden|sicher|bitte|los|ausführen|führ\w*)\b", re.I)
+RUN = re.compile(r"\bausführen\b|\bführ\w* (?:es|das|den befehl)? ?aus\b", re.I)
+NO = re.compile(r"^(?:nein|nee|nö|lieber nicht|stopp?|abbrechen|nicht)\b", re.I)
+
+
+def text_of(value, limit=200) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def tool(description: str, need=(), step=None, **fields):
+    """Werkzeug anmelden. step beschreibt fuer die Anzeige, was gerade passiert."""
+    def add(function):
+        TOOLS[function.__name__] = {"run": function, "step": step, "description": description,
+                                    "schema": {"type": "object", "properties": fields, "required": list(need)}}
+        return function
+    return add
+
+
+def own_path(path: str) -> str:
+    """Pfad pruefen: nur echte Dateien und Ordner in den eigenen Ordnern."""
+    full = os.path.realpath(os.path.expandvars(os.path.expanduser(str(path))))
+    for name in OWN:
+        root = os.path.realpath(pc.folder(name))
+        try:
+            if os.path.commonpath([os.path.normcase(full), os.path.normcase(root)]) == os.path.normcase(root) and os.path.exists(full):
+                return full
+        except ValueError:  # anderes Laufwerk
+            pass
+    raise ValueError("Diese Datei gibt es nicht, oder sie liegt ausserhalb von Desktop, Dokumente, Downloads, Bilder, Musik und Videos.")
+
+
+async def show(app, result: Result) -> str:
+    """Ergebnis anzeigen und Claude in Worten mitteilen."""
+    await app.show(result)
+    lines = (result.card or {}).get("lines") or []
+    return "\n".join(filter(None, [result.text, *lines])) or "Erledigt."
+
+
+def file_card(path: str, title: str = "") -> Result:
+    return Result(card={"title": title or os.path.basename(path), "lines": [f"Gespeichert in {os.path.dirname(path)}"]},
+                  buttons=[("Öffnen", lambda: pc.start(path)), ("Ordner zeigen", lambda: pc.start(os.path.dirname(path)))])
+
+
+# ---------- Anzeigen und merken ----------
+@tool("Laengeren Inhalt gut lesbar im Jarvis-Fenster anzeigen: Listen, Tabellen, Anleitungen, Vergleiche, Texte, Code. Markdown ist erlaubt. Sprich dazu nur das Wichtigste.",
+      ["titel", "inhalt"], titel=TEXT, inhalt=TEXT)
+async def anzeigen(app, titel, inhalt):
+    await app.show(Result(card={"title": titel, "markdown": str(inhalt)[:40000], "copy": str(inhalt)[:40000]}))
+    return "Wird angezeigt."
+
+
+@tool("Etwas Dauerhaftes ueber den Nutzer merken: Vorlieben, Projekte, Ziele, Personen, Adressen. Ein vollstaendiger kurzer Satz. Nie Passwoerter oder Kontodaten.",
+      ["tatsache"], lambda a: "Merkt sich etwas", tatsache=TEXT)
+async def merken(app, tatsache):
+    gedaechtnis.remember(text_of(tatsache, 300))
+    return "Gemerkt."
+
+
+@tool("Eintraege aus dem Gedaechtnis entfernen, die alle genannten Woerter enthalten.", ["woerter"], woerter=TEXT)
+async def vergessen(app, woerter):
+    return f"{gedaechtnis.forget(woerter)} Eintraege entfernt."
+
+
+@tool("Notiz in die Notizdatei schreiben.", ["text"], lambda a: "Schreibt eine Notiz", text=TEXT)
+async def notiz_schreiben(app, text):
+    return await show(app, await app.skills.do_notiz(text_of(text, 2000)))
+
+
+@tool("Die letzten Notizen lesen.")
+async def notizen_lesen(app):
+    return await show(app, await app.skills.do_notizen(""))
+
+
+@tool("Erinnerung oder Timer stellen. Entweder in_minuten oder zeitpunkt (Format 2026-01-31 18:30) angeben, hoechstens 7 Tage. Laeuft nur, solange Jarvis offen ist.",
+      ["woran"], lambda a: "Stellt eine Erinnerung", woran=TEXT, in_minuten=NUMBER, zeitpunkt=TEXT)
+async def erinnern(app, woran, in_minuten=0, zeitpunkt=""):
+    seconds = float(in_minuten or 0) * 60
+    if zeitpunkt:
+        seconds = time.mktime(time.strptime(zeitpunkt.replace("T", " ")[:16], "%Y-%m-%d %H:%M")) - time.time()
+    if not 0 < seconds <= 7 * 86400:
+        return "Geht nicht: Der Zeitpunkt liegt in der Vergangenheit oder mehr als 7 Tage entfernt."
+    return await show(app, app.skills.set_timer(seconds, text_of(woran, 120)))
+
+
+# ---------- Erstellen ----------
+def drafts() -> str:
+    folder = os.path.join(os.path.dirname(os.path.abspath(gedaechtnis.PATH)), "entwuerfe")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+async def make_deck(app, prompt: str, note: str):
+    """Laeuft im Hintergrund, das Gespraech geht solange weiter."""
+    try:
+        data = await Claude(app.model).ask(prompt, folien.SCHEMA, "medium")
+        path = pc.new_path(str(data.get("titel") or "Präsentation"), ".pptx")
+        await asyncio.to_thread(folien.build, data, path)
+        with open(os.path.join(drafts(), os.path.basename(path) + ".json"), "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+    except Exception as e:
+        print(f"  Praesentation: {type(e).__name__}: {e}", flush=True)
+        app.note("Die Praesentation ist fehlgeschlagen.")
+        await app.announce(Result(str(e) if isinstance(e, LLMError) else "Die Präsentation hat nicht geklappt. Ein zweiter Versuch hilft oft."))
+        return
+    titles = [str(s.get("titel")) for s in data.get("folien") or []]
+    app.note(f"Praesentation fertig: {path}. Folien: " + "; ".join(f"{i}. {t}" for i, t in enumerate(titles, 1)))
+    result = file_card(path)
+    result.text = f"{note} Es sind {len(titles)} Folien, mit Sprechtext in den Notizen."
+    result.card["lines"] = [f"{i}. {t}" for i, t in enumerate(titles, 1)] + result.card["lines"]
+    await app.announce(result)
+
+
+@tool("Gestaltete PowerPoint-Praesentation erstellen. Laeuft ein bis zwei Minuten im Hintergrund, Jarvis meldet sich dann von selbst. auftrag: vollstaendiges Briefing mit allem, was du weisst: Thema, Zweck, Publikum, Dauer, Ton, gewuenschte Inhalte, eigene Zahlen, Farben oder Stil. Wenn Zweck oder Publikum voellig unklar sind, frag vorher kurz nach.",
+      ["auftrag"], lambda a: "Gestaltet die Präsentation", auftrag=TEXT, folien_anzahl=NUMBER)
+async def praesentation_erstellen(app, auftrag, folien_anzahl=0):
+    count = max(3, min(20, int(folien_anzahl))) if folien_anzahl else None
+    app.later(make_deck(app, folien.prompt(auftrag, "\n".join(gedaechtnis.facts()), count), "Die Präsentation ist fertig."))
+    return "Wird im Hintergrund erstellt. Sag kurz Bescheid, dass du dich meldest, und nenne nicht den Inhalt."
+
+
+@tool("Eine von Jarvis erstellte Praesentation aendern, z. B. eine Folie kuerzen, andere Farben, Folien ergaenzen. Ohne datei ist die neueste gemeint. Es entsteht eine neue Fassung, die alte bleibt.",
+      ["aenderung"], lambda a: "Überarbeitet die Präsentation", aenderung=TEXT, datei=TEXT)
+async def praesentation_aendern(app, aenderung, datei=""):
+    found = sorted((e for e in os.scandir(drafts()) if e.name.endswith(".pptx.json")), key=lambda e: e.stat().st_mtime, reverse=True)
+    words = re.findall(r"\w+", os.path.splitext(os.path.basename(datei))[0].lower())
+    match = next((e for e in found if all(w in e.name.lower() for w in words)), None)
+    if not match:
+        return "Dazu gibt es keinen Entwurf. Vorhanden: " + (", ".join(e.name[:-5] for e in found[:8]) or "keine")
+    with open(match.path, encoding="utf-8") as f:
+        old = f.read()
+    app.later(make_deck(app, folien.change_prompt(old, aenderung), "Die neue Fassung ist fertig."))
+    return f"{match.name[:-5]} wird im Hintergrund ueberarbeitet."
+
+
+@tool("Word-Dokument erstellen: Brief, Bericht, Bewerbung, Konzept, Businessplan, Aufsatz. inhalt ist der vollstaendige fertige Text in Markdown (## fuer Ueberschriften, Listen, Tabellen). Bei Briefen mit_ueberschrift auf false.",
+      ["titel", "inhalt"], lambda a: f"Schreibt: {text_of(a.get('titel'), 60)}", titel=TEXT, inhalt=TEXT, mit_ueberschrift=FLAG)
+async def dokument_erstellen(app, titel, inhalt, mit_ueberschrift=True):
+    path = pc.new_path(titel, ".docx")
+    await asyncio.to_thread(dokumente.write_markdown, titel, inhalt, path, mit_ueberschrift)
+    await app.show(file_card(path))
+    return f"Gespeichert: {path}"
+
+
+@tool("Excel-Tabelle erstellen. zeilen: Liste von Zeilen, Zahlen als Zahlen. Formeln wie =SUM(B2:B9) sind erlaubt (englische Namen, Zeile 1 ist der Kopf).",
+      ["titel", "spalten", "zeilen"], lambda a: f"Baut die Tabelle: {text_of(a.get('titel'), 60)}", titel=TEXT, spalten={"type": "array", "items": TEXT},
+      zeilen={"type": "array", "items": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}}})
+async def tabelle_erstellen(app, titel, spalten, zeilen):
+    path = pc.new_path(titel, ".xlsx")
+    await asyncio.to_thread(dokumente.write_table, titel, spalten, zeilen, path)
+    await app.show(file_card(path))
+    return f"Gespeichert: {path}"
+
+
+@tool("Textdatei, Webseite oder kleines Programm speichern. Webseiten, Spiele und Rechner als eine einzige .html-Datei mit allem darin. Endungen: " + " ".join(WRITABLE),
+      ["dateiname", "inhalt"], lambda a: f"Schreibt die Datei {text_of(a.get('dateiname'), 60)}", dateiname=TEXT, inhalt=TEXT)
+async def datei_schreiben(app, dateiname, inhalt):
+    name, ending = os.path.splitext(os.path.basename(dateiname.replace("\\", "/")))
+    if ending.lower() not in WRITABLE:
+        return "Diese Endung ist nicht erlaubt. Moeglich: " + " ".join(WRITABLE)
+    path = pc.new_path(name, ending.lower())
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(inhalt)
+    await app.show(file_card(path))
+    return f"Gespeichert: {path}"
+
+
+@tool("Fertigen E-Mail-Entwurf zeigen. Abschicken kann nur der Nutzer. an: Adresse, falls bekannt.", ["betreff", "text"], lambda a: "Schreibt die E-Mail",
+      an=TEXT, betreff=TEXT, text=TEXT)
+async def mail_entwurf(app, betreff, text, an=""):
+    to = an if re.fullmatch(r"[\w.+-]+@[\w-]+\.[\w.-]*\w", an or "") else ""
+    program, gmail = dokumente.mail_links(to, betreff, text)
+    await app.show(Result(card={"title": betreff, "lines": [f"An: {to or '(Adresse fehlt noch)'}"], "text": text, "copy": text},
+                          buttons=[("Im Mailprogramm öffnen", lambda: pc.start(program)), ("In Gmail öffnen", lambda: netz.open_url(gmail))]))
+    return "Der Entwurf wird angezeigt, abschicken muss der Nutzer selbst."
+
+
+# ---------- Dateien ----------
+@tool("Dateien und Ordner nach Namen suchen (Desktop, Dokumente, Downloads, Bilder, Musik, Videos).", ["name"], lambda a: f"Sucht die Datei {text_of(a.get('name'), 60)}", name=TEXT)
+async def dateien_suchen(app, name):
+    return "\n".join(await asyncio.to_thread(pc.find_files, name, 15, 6)) or "Nichts gefunden. Ein kuerzerer Name hilft vielleicht."
+
+
+@tool("Inhalt eines Ordners auflisten. ordner: Desktop, Dokumente, Downloads, Bilder, Musik, Videos oder ein ganzer Pfad darin.", ["ordner"],
+      lambda a: f"Sieht in den Ordner {text_of(a.get('ordner'), 60)}", ordner=TEXT)
+async def ordner_ansehen(app, ordner):
+    path = pc.folder(pc.FOLDER_NAMES[ordner.lower()]) if ordner.lower() in pc.FOLDER_NAMES else own_path(ordner)
+    lines = []
+    for entry in sorted(os.scandir(path), key=lambda e: -e.stat().st_mtime):
+        if not entry.name.startswith((".", "~$")) and entry.name.lower() != "desktop.ini":
+            info = entry.stat()
+            lines.append(f"{entry.name}{' (Ordner)' if entry.is_dir() else f', {info.st_size / 1024:.0f} KB'}, {time.strftime('%d.%m.%Y', time.localtime(info.st_mtime))}")
+    return f"{path}\n" + "\n".join(lines[:150]) + (f"\nund {len(lines) - 150} weitere" if len(lines) > 150 else "") if lines else f"{path} ist leer."
+
+
+@tool("Text einer Datei lesen: PDF, Word, PowerPoint, Excel, Text. Bilder (jpg, png) werden dir gezeigt. pfad aus dateien_suchen oder ordner_ansehen.", ["pfad"],
+      lambda a: f"Liest {os.path.basename(text_of(a.get('pfad'), 300).replace(chr(92), '/'))}", pfad=TEXT)
+async def datei_lesen(app, pfad):
+    path = own_path(pfad)
+    if path.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+        return await asyncio.to_thread(picture, path)
+    if not path.lower().endswith(dokumente.READABLE):
+        return "Diese Dateiart kann ich nicht lesen."
+    return await asyncio.to_thread(dokumente.read_file, path, 60000, 60) or "Die Datei enthaelt keinen lesbaren Text (vielleicht ein eingescanntes PDF)."
+
+
+def picture(source) -> list:
+    import io
+    from PIL import Image
+    if isinstance(source, str):
+        image = Image.open(source).convert("RGB")
+        image.thumbnail((1500, 1500))
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=82)
+        source = out.getvalue()
+    return [{"type": "image", "data": base64.b64encode(source).decode("ascii"), "mimeType": "image/jpeg"}]
+
+
+# ---------- PC ----------
+@tool("Programm, Webseite, Ordner oder Datei oeffnen. was: Name eines Programms, Adresse einer Webseite, Name eines Ordners oder Pfad einer Datei.", ["was"],
+      lambda a: f"Öffnet {os.path.basename(text_of(a.get('was'), 300).replace(chr(92), '/'))[:60]}", was=TEXT)
+async def oeffnen(app, was):
+    if "://" in was:
+        return "Offen." if netz.open_url(was) else "Nur http und https sind erlaubt."
+    if not re.search(r"[\\/]", was) and (result := await app.skills.open_known(was)):
+        return result.text
+    try:
+        path = own_path(was)
+    except ValueError:
+        hits = await asyncio.to_thread(pc.find_files, was)
+        if not hits:
+            return f"{was} ist weder Programm noch Datei auf diesem PC."
+        if len(hits) > 1:
+            return "Mehrere Treffer, oeffne den passenden Pfad oder frag nach:\n" + "\n".join(hits)
+        path = hits[0]
+    if path.lower().endswith(RISKY):
+        allowed, said = await app.approve(f"Soll ich {os.path.basename(path)} wirklich starten?", [path])
+        if not allowed:
+            return f"Nicht gestartet. {said}"
+    pc.start(path)
+    return f"Geoeffnet: {path}"
+
+
+@tool("Offenes Programm schliessen. Es fragt selbst nach, ob gespeichert werden soll.", ["name"], lambda a: f"Schließt {text_of(a.get('name'), 40)}", name=TEXT)
+async def schliessen(app, name):
+    return (await app.skills.do_schliessen(name)).text
+
+
+@tool("Musik und Lautstaerke steuern. lautstaerke 0 bis 100. abspielen: Titel, Kuenstler oder Stimmung, oeffnet Spotify oder YouTube.",
+      aktion={"enum": ["pause_oder_weiter", "naechstes", "vorheriges", "stumm"]}, lautstaerke=NUMBER, abspielen=TEXT)
+async def medien(app, aktion="", lautstaerke=None, abspielen=""):
+    done = []
+    if lautstaerke is not None:
+        done.append((await app.skills.do_lautstaerke(str(int(lautstaerke)))).text)
+    if aktion:
+        name = {"pause_oder_weiter": "pause", "naechstes": "naechstes", "vorheriges": "vorheriges", "stumm": "stumm"}[aktion]
+        done.append((await app.skills.run(name)).text or "Erledigt.")
+    if abspielen:
+        done.append((await app.skills.do_spielen(abspielen)).text)
+    return " ".join(done) or "Nichts angegeben."
+
+
+@tool("Sieh dir den Bildschirm des Nutzers an. Nur benutzen, wenn es um etwas geht, das dort gerade zu sehen ist.", step=lambda a: "Sieht sich den Bildschirm an")
+async def bildschirm_ansehen(app):
+    return picture(await asyncio.to_thread(screen_capture.capture_screen))
+
+
+@tool("Bildschirmfoto als Datei speichern.", step=lambda a: "Macht ein Bildschirmfoto")
+async def bildschirmfoto(app):
+    return await show(app, await app.skills.do_foto(""))
+
+
+@tool("Lesen, was der Nutzer gerade kopiert hat (Zwischenablage).", step=lambda a: "Liest die Zwischenablage")
+async def zwischenablage(app):
+    return (await asyncio.to_thread(pc.clipboard))[:30000] or "Die Zwischenablage enthaelt keinen Text."
+
+
+@tool("Zustand des PCs: Prozessor, Speicher, Festplatte, Akku.", step=lambda a: "Prüft den PC")
+async def pc_zustand(app):
+    return await show(app, await app.skills.do_zustand(""))
+
+
+@tool("Aktuelles Wetter und Vorhersage fuer morgen.", step=lambda a: "Holt das Wetter", stadt=TEXT)
+async def wetter(app, stadt=""):
+    return await show(app, await app.skills.do_wetter(f"in {stadt} morgen" if stadt else "morgen"))
+
+
+@tool("Lose Dateien in Desktop oder Downloads nach Art in den Unterordner Sortiert verschieben. Der Nutzer wird vorher automatisch gefragt.", ["ordner"],
+      lambda a: "Bereitet das Aufräumen vor", ordner={"enum": ["Desktop", "Downloads", "Dokumente", "Bilder"]})
+async def aufraeumen(app, ordner):
+    return await confirmed(app, await app.skills.do_aufraeumen(ordner))
+
+
+@tool("Letztes Aufraeumen rueckgaengig machen.")
+async def aufraeumen_rueckgaengig(app):
+    return (await app.skills.do_zurueck("")).text
+
+
+@tool("PC herunterfahren, neu starten oder sperren. Vor dem Herunterfahren und Neustart wird der Nutzer automatisch gefragt.", ["aktion"],
+      aktion={"enum": ["herunterfahren", "neustart", "sperren"]})
+async def pc_ausschalten(app, aktion):
+    return await confirmed(app, await app.skills.run({"herunterfahren": "ausschalten"}.get(aktion, aktion)))
+
+
+async def confirmed(app, result: Result) -> str:
+    """Bestehende Rueckfrage aus befehle.py stellen und erst nach dem Ja des Nutzers ausfuehren."""
+    action, app.skills.pending = app.skills.pending, None
+    if not action:
+        return await show(app, result)
+    allowed, said = await app.approve(result.text)
+    return await show(app, await action()) if allowed else f"Nicht ausgefuehrt. {said}"
+
+
+@tool("Fuer alles, wofuer es kein eigenes Werkzeug gibt: ein PowerShell-Befehl auf diesem Windows-PC, z. B. Dateien umbenennen, verschieben oder umwandeln, Einstellungen aendern, Programme mit winget installieren, Infos auslesen. Der Nutzer sieht Befehl und Erklaerung und muss ihn selbst freigeben, erst dann laeuft er. Frag also nicht zusaetzlich vorher. erklaerung: ein ehrlicher, einfacher Satz fuer einen Anfaenger, was passiert und was sich dadurch aendert. Loesche nichts endgueltig, nimm wenn moeglich den Papierkorb.",
+      ["befehl", "erklaerung"], lambda a: "Schlägt einen Befehl vor", befehl=TEXT, erklaerung=TEXT)
+async def befehl_ausfuehren(app, befehl, erklaerung):
+    if len(befehl) > 8000:
+        return "Der Befehl ist zu lang."
+    allowed, said = await app.approve("Dafür brauche ich deine Freigabe.", [text_of(erklaerung, 400)], code=befehl)
+    if not allowed:
+        return f"Nicht ausgefuehrt. {said}"
+    await app.step("Führt den Befehl aus")
+    try:
+        output = await asyncio.to_thread(pc.run_approved, befehl)
+    except Exception as e:
+        return f"Fehlgeschlagen: {type(e).__name__}: {str(e)[:300]}"
+    return output[:20000] or "Ausgefuehrt, ohne Ausgabe."
+
+
+# ---------- Protokoll ----------
+def label(name: str, arguments: dict) -> str:
+    """Kurzer Satz fuer die Anzeige, was Claude gerade tut."""
+    if name == "WebSearch":
+        return f"Sucht im Netz: {text_of(arguments.get('query'), 80)}"
+    if name == "WebFetch":
+        return "Liest " + re.sub(r"^www\.", "", (re.split(r"/+", str(arguments.get("url")) + "//") + [""])[1])[:60]
+    entry = TOOLS.get(name.removeprefix("mcp__jarvis__"))
+    return entry["step"](arguments) if entry and entry["step"] else ""
+
+
+async def call(app, name: str, arguments: dict) -> dict:
+    entry = TOOLS.get(name)
+    try:
+        if not entry:
+            raise ValueError(f"Unbekanntes Werkzeug {name}")
+        known = {k: v for k, v in arguments.items() if k in entry["schema"]["properties"]}
+        if missing := [k for k in entry["schema"]["required"] if k not in known]:
+            raise ValueError("Es fehlt: " + ", ".join(missing))
+        print(f"  Werkzeug: {name}", flush=True)
+        result = await entry["run"](app, **known)
+        return {"content": result if isinstance(result, list) else [{"type": "text", "text": str(result)}]}
+    except Exception as e:
+        print(f"  Werkzeug {name}: {type(e).__name__}: {e}", flush=True)
+        return {"content": [{"type": "text", "text": f"Fehler: {str(e)[:400] or type(e).__name__}"}], "isError": True}
+
+
+async def answer(app, message: dict) -> dict | None:
+    """Eine Nachricht des Protokolls beantworten. None bei blossen Mitteilungen."""
+    method, params = message.get("method"), message.get("params") or {}
+    if "id" not in message:
+        return None
+    if method == "initialize":
+        result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "jarvis", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": n, "description": t["description"], "inputSchema": t["schema"]} for n, t in TOOLS.items()]}
+    elif method == "tools/call":
+        result = await call(app, str(params.get("name")), params.get("arguments") or {})
+    elif method == "ping":
+        result = {}
+    else:
+        return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "unbekannt"}}
+    return {"jsonrpc": "2.0", "id": message["id"], "result": result}

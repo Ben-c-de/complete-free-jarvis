@@ -34,9 +34,40 @@ def use_model(name: str):
     with open(TARGET, encoding="utf-8-sig") as f:
         config = json.load(f)
     config.update(llm_provider="ollama", ollama_model=name)
+    save(config)
+    print(f"Jarvis benutzt jetzt {name}. Zurueck geht es in Jarvis unter Einstellungen, Gehirn.")
+
+
+def save(config: dict):
     with open(TARGET, "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
-    print(f"Jarvis benutzt jetzt {name}. Zurueck geht es in Jarvis unter Einstellungen, Gehirn.")
+
+
+def connect_claude():
+    """Fuer 6_claude_verbinden.bat: anmelden, ausprobieren, als Gehirn eintragen."""
+    import asyncio
+    import gehirn
+    from llm import LLMError
+
+    with open(TARGET, encoding="utf-8-sig") as f:
+        config = json.load(f)
+    program = gehirn.Claude.program()
+    if not program:
+        sys.exit("Claude Code wurde nicht gefunden. Schliesse das Fenster und starte 6_claude_verbinden.bat noch einmal.")
+    if not gehirn.Claude.logged_in():
+        print("\nGleich oeffnet sich dein Browser. Melde dich mit dem Konto an, auf dem dein Claude-Abo laeuft.\n")
+        subprocess.run([program, "auth", "login", "--claudeai"], env=gehirn.environment())
+        if not gehirn.Claude.logged_in():
+            sys.exit("Die Anmeldung hat nicht geklappt. Starte 6_claude_verbinden.bat noch einmal.")
+    print("Angemeldet. Ich stelle Claude eine Testfrage...")
+    try:
+        print("Claude sagt:", asyncio.run(gehirn.Claude().ask("Begruesse Jarvis mit einem kurzen Satz auf Deutsch.", seconds=90)))
+    except LLMError as e:
+        sys.exit(f"{e}\nJarvis benutzt weiter das bisherige Modell.")
+    config.update(gehirn="claude", claude_modell=config.get("claude_modell") or "sonnet")
+    save(config)
+    print("\nFertig. Claude ist jetzt Jarvis' Gehirn. Schliesse Jarvis und starte ihn neu.")
+    print("Es zaehlt auf dein normales Claude-Limit. Ist es erreicht, macht Jarvis Pause, statt Geld auszugeben.")
 
 
 def main():
@@ -49,7 +80,7 @@ def main():
     config["user_address"] = ask("Wie soll Jarvis dich anreden", config.get("user_address") or "Sir")
     config["city"] = ask("Deine Stadt (fuers Wetter)", config.get("city") or "Berlin")
 
-    print("\nWelches Gehirn soll Jarvis benutzen?")
+    print("\nWelches Gratis-Modell soll Jarvis benutzen, wenn Claude nicht verbunden ist?")
     print("  1 = Google Gemini (schnell, braucht einen Gratis-Schluessel)")
     print("  2 = Ollama (laeuft auf deinem PC, ohne Schluessel, braucht gute Hardware)")
     current = "2" if config.get("llm_provider") == "ollama" else "1"
@@ -68,15 +99,15 @@ def main():
     if config.get("tts_voice") == "de-DE-ConradNeural":
         config["tts_voice"] = "de-DE-FlorianMultilingualNeural"
 
-    with open(TARGET, "w", encoding="utf-8") as f:
-        json.dump(config, f, ensure_ascii=False, indent=2)
+    save(config)
     if sys.platform == "win32":
         if ask("\nJarvis-Symbol auf den Desktop legen? j/n", "j").lower().startswith("j"):
             shortcut("Desktop")
         if ask("Jarvis automatisch mit Windows starten? j/n", "n").lower().startswith("j"):
             shortcut("Startup")
-    print("\nGespeichert. Starte Jarvis jetzt mit 2_jarvis_starten.bat\n")
+    print("\nGespeichert. Starte Jarvis jetzt mit 2_jarvis_starten.bat")
+    print("Tipp: Mit einem Claude-Abo macht 6_claude_verbinden.bat ihn um Welten schlauer.\n")
 
 
 if __name__ == "__main__":
-    use_model(sys.argv[2]) if sys.argv[1:2] == ["--modell"] and len(sys.argv) > 2 else main()
+    connect_claude() if sys.argv[1:] == ["--claude"] else use_model(sys.argv[2]) if sys.argv[1:2] == ["--modell"] and len(sys.argv) > 2 else main()

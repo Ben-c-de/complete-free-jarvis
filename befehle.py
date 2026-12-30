@@ -10,20 +10,19 @@ import operator
 import os
 import random
 import re
-import shutil
-import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
 import dokumente
+import folien
 import gedaechtnis
 import netz
 import pc
 import screen_capture
+from gehirn import Claude
 from gespraech import get_weather
-from llm import LLMError, read_json
+from llm import LLMError
 
 
 @dataclass
@@ -110,6 +109,20 @@ def normalize(text: str) -> str:
     text = CAN_YOU.sub("", text)
     text = FILLER.sub("", text).strip()
     return re.sub(r",? jarvis$", "", text, flags=re.I).strip()
+
+
+# Mit Claude als Gehirn bleiben nur diese Handgriffe fest verdrahtet, alles andere darf er selbst durchdenken.
+INSTANT = {"STILL", "TIMER_WEG", "UHR", "DATUM", "LAUTSTAERKE", "LAUTER", "LEISER", "STUMM", "NAECHSTES", "VORHERIGES", "PAUSE",
+           "FOTO", "DESKTOP", "SPERREN", "RECHNEN", "SCHLIESSEN", "OEFFNEN"}
+
+
+def instant(text: str) -> tuple[str, str] | None:
+    """Kurzer, eindeutiger Handgriff? Bei allem anderen soll Claude den ganzen Satz verstehen."""
+    short = normalize(text)
+    if len(short.split()) > 6 or re.search(r"\b(?:und|dann|danach|aber|wenn|sobald|nicht)\b|[?,]\s*\w", short, re.I):
+        return None
+    found = route(text)
+    return found if found and found[0] in INSTANT else None
 
 
 def route(text: str) -> tuple[str, str] | None:
@@ -204,45 +217,6 @@ def listing_card(title: str, paths: list[str]) -> Result:
     return result
 
 
-# ---------- Claude ueber das eigene Abo ----------
-class Claude:
-    """Benutzt das Programm "Claude Code", falls es auf dem PC installiert und angemeldet ist."""
-
-    @staticmethod
-    def program() -> str | None:
-        home = os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe")
-        return shutil.which("claude") or (home if os.path.exists(home) else None)
-
-    async def ask(self, prompt: str) -> str:
-        program = self.program()
-        if not program:
-            raise LLMError("Claude Code ist auf diesem PC nicht installiert.")
-        # Ohne API-Schluessel, damit nur das Abo benutzt wird und keine Zusatzkosten entstehen
-        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
-            # Die Frage geht ueber die Eingabe hinein, nicht als Teil des Befehls. Nur Websuche erlaubt.
-            process = await asyncio.create_subprocess_exec(
-                program, "-p", "--tools", "WebSearch", "--allowedTools", "WebSearch", "--no-session-persistence",
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                cwd=empty, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            try:
-                out, err = await asyncio.wait_for(process.communicate(prompt.encode()), 240)
-            except asyncio.TimeoutError:
-                raise LLMError("Claude hat zu lange gebraucht.")
-            finally:
-                if process.returncode is None:
-                    process.kill()
-                    await process.wait()
-        answer = out.decode("utf-8", "replace").strip()
-        if process.returncode or not answer:
-            print(f"  Claude: {answer[:200]} {err.decode('utf-8', 'replace')[:200]}", flush=True)
-            raise LLMError("Claude antwortet nicht. Ist Claude Code angemeldet und das Limit noch nicht erreicht?")
-        return answer
-
-    async def ask_json(self, prompt: str, schema: dict) -> dict:
-        return read_json(await self.ask(prompt))
-
-
 # ---------- Ausfuehren ----------
 class Skills:
     """Fuehrt Aktionen aus. app liefert: ai, config, status(text), later(coroutine), announce(result)."""
@@ -279,7 +253,7 @@ class Skills:
     async def do_still(self, _): return Result()
 
     async def do_hilfe(self, _):
-        return Result("Eine ganze Menge. Die wichtigsten Dinge stehen jetzt vor dir.", {"title": "Was ich kann", "help": True})
+        return Result("Am PC Programme und Dateien öffnen, Mails, Briefe und Präsentationen schreiben, im Netz suchen und mir Dinge merken. Mit Claude als Gehirn deutlich mehr.")
 
     async def do_uhr(self, _):
         return Result(time.strftime("Es ist %H:%M Uhr."))
@@ -319,7 +293,9 @@ class Skills:
         parsed = parse_time(text if re.search(r"[a-z]", text, re.I) else f"{text} minuten")
         if not parsed:
             return Result("Für wann genau? Sag zum Beispiel: Erinnere mich in zehn Minuten an die Pizza.")
-        seconds, reason = parsed
+        return self.set_timer(*parsed)
+
+    def set_timer(self, seconds: float, reason: str) -> Result:
         due = time.time() + seconds
         number = max(self.timers, default=0) + 1
 
@@ -447,7 +423,7 @@ class Skills:
     async def do_praesentation(self, wish):
         count = re.search(r"(\d+)\s*(?:folien|seiten|slides)", wish, re.I)
         slides = max(3, min(12, int(count[1]))) if count else 6
-        return await self._create(wish, "Die Präsentation", ".pptx", dokumente.deck_prompt(wish, slides), dokumente.DECK, dokumente.write_deck)
+        return await self._create(wish, "Die Präsentation", ".pptx", dokumente.deck_prompt(wish, slides), dokumente.DECK, lambda data, path: folien.build(dokumente.simple_deck(data), path))
 
     async def do_dokument(self, wish):
         return await self._create(wish, "Das Dokument", ".docx", dokumente.document_prompt(wish), dokumente.DOCUMENT, dokumente.write_document)
@@ -463,7 +439,8 @@ class Skills:
                       buttons=[("Im Mailprogramm öffnen", lambda: pc.start(program)), ("In Gmail öffnen", lambda: netz.open_url(gmail))])
 
     # ----- PC
-    async def do_oeffnen(self, name):
+    async def open_known(self, name) -> Result | None:
+        """Webadresse, Ordner, Programm oder bekannte Seite oeffnen. None, wenn nichts davon passt."""
         name = re.sub(r"^(?:den ordner|die datei|das programm|die app|die seite|die website|den|die|das|meinen?|meine)\s+", "", name, flags=re.I).strip()
         name = re.sub(r"\s+(?:programm|app|ordner)$", "", name, flags=re.I)
         key = name.lower()
@@ -477,6 +454,12 @@ class Skills:
         if key in SITES:
             netz.open_url(SITES[key])
             return Result(f"{name} ist im Browser offen.")
+        return None
+
+    async def do_oeffnen(self, name):
+        if result := await self.open_known(name):
+            return result
+        name = re.sub(r"^(?:den ordner|die datei|den|die|das|meinen?|meine)\s+", "", name, flags=re.I).strip()
         hits = await asyncio.to_thread(pc.find_files, name)
         if hits:
             pc.start(hits[0])

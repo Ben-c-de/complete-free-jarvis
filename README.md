@@ -4,7 +4,10 @@ Deutscher Sprachassistent im Iron-Man-Stil. Angepasste Version von
 [Julian-Ivanov/jarvis-voice-assistant](https://github.com/Julian-Ivanov/jarvis-voice-assistant)
 (laut Original-README MIT-Lizenz, Danke an Julian Ivanov).
 
-Läuft komplett kostenlos auf deinem PC. Klare Befehle erkennt Jarvis selbst und führt sie sofort aus, nur für echte Fragen denkt das Sprachmodell nach.
+Jarvis hat zwei mögliche Gehirne:
+
+- **Claude (empfohlen):** denkt frei mit, recherchiert, erstellt Dateien und erledigt ganze Aufgaben. Braucht ein eigenes Claude-Abo mit Claude Code, keine Zusatzkosten.
+- **Gratis-Modell (Ollama oder Gemini):** versteht einfache Befehle und kurze Fragen, mehr nicht.
 
 ## Einrichten
 
@@ -16,40 +19,39 @@ Läuft komplett kostenlos auf deinem PC. Klare Befehle erkennt Jarvis selbst und
 Beenden: das Jarvis-Fenster schließen. Einstellungen, Desktop-Symbol und Autostart: `1_installieren.bat` erneut starten.
 Neue Version holen: `3_aktualisieren.bat` starten, deine Einstellungen bleiben erhalten.
 
+## Claude als Gehirn verbinden
+
+1. `6_claude_verbinden.bat` doppelklicken. Fehlt Claude Code, wird es von claude.ai geladen.
+2. Im Browser mit dem Konto anmelden, auf dem dein Claude-Abo läuft.
+3. Jarvis schließen und neu starten.
+
+**Kosten:** Jarvis zählt auf dein normales Claude-Limit, das er sich mit der Claude-App teilt. Ist es erreicht, pausiert er und nutzt solange Ollama, falls es läuft. Kostenpflichtiges Zusatzguthaben benutzt er nicht (nur mit `"claude_zusatzkosten": true` in `config.json`).
+
+**Modell:** In den Einstellungen wählst du Sonnet (Standard), Opus (klüger, verbraucht mehr) oder Haiku (schneller, sparsamer).
+
 ## Bedienung
 
-- Klick auf die Kugel: Jarvis unterbrechen, sonst Mikrofon aus und an
-- Neue Frage tippen, während er denkt: Die alte wird sofort abgebrochen
-- **Einstellungen**: Stimme, Sprachmodell und „nur auf ‚Jarvis‘ reagieren“
+- Einfach reden. Jarvis wartet, bis du fertig bist. Wie lange, stellst du unter **Einstellungen** ein.
+- Redest du weiter, während er schon nachdenkt, hält er an und nimmt den ganzen Satz.
+- „Stopp“ oder „Jarvis“ unterbricht ihn, ein Klick auf die Kugel auch. Sonst schaltet der Klick das Mikrofon aus und an.
 
-## Was er kann
+## Was er mit Claude kann
 
-| Bereich | Beispiele |
-|---|---|
-| Programme und Dateien | „Öffne Word“, „Schließ Spotify“, „Such die Datei Mietvertrag“, „Fass die Datei Mietvertrag zusammen“, „Was liegt auf meinem Desktop?“ |
-| Ordnung | „Räum meine Downloads auf“ (verschiebt in den Ordner „Sortiert“), „Mach das rückgängig“, „Erstell einen Ordner namens Ideen“ |
-| PC | „Lautstärke auf 30“, „Nächstes Lied“, „Mach einen Screenshot“, „Wie geht es dem PC?“, „Sperr den PC“, „Fahr den PC runter“ |
-| Schreiben | „Schreib eine Mail an Oma, dass …“, „Erstelle eine Präsentation über … mit 6 Folien“, „Schreib einen Brief an …“ |
-| Internet | „Such nach …“ (ohne Browserfenster), „Was gibt es Neues?“, „Wie wird das Wetter morgen?“ |
-| Merken | „Merk dir, dass …“, „Was weißt du über mich?“, „Notiere …“, „Erinnere mich in 10 Minuten an …“ |
-| Andere KIs | „Frag Claude …“, „Frag ChatGPT …“, „Frag Perplexity …“ |
-| Sonstiges | „Was siehst du auf meinem Bildschirm?“, „Übersetze, was ich kopiert habe“, „Was ist 17 mal 23?“ |
+Es gibt keine feste Befehlsliste, sag es in deinen Worten. Zur Verfügung stehen ihm:
 
-Erstellte Dateien liegen in **Dokumente > Jarvis**.
+- freies Gespräch, Wissen, Ideen durchdenken, Lernhilfe, Netzrecherche
+- gestaltete PowerPoint-Präsentationen mit Fotos, Diagrammen und Sprechtext, auch nachträgliche Änderungen („mach Folie 2 kürzer“)
+- Word-Dokumente, Excel-Tabellen, E-Mail-Entwürfe, kleine Webseiten und Spiele
+- deine Dateien suchen, lesen, zusammenfassen (Desktop, Dokumente, Downloads, Bilder, Musik, Videos)
+- Programme, Musik, Lautstärke, Bildschirm ansehen, Zwischenablage, Erinnerungen, Notizen
+- sich merken, was dir wichtig ist
+- alles andere über einen PowerShell-Befehl, den **du vorher siehst und freigibst**
 
-**Was er bewusst nicht darf:** Dateien löschen, beliebige Befehle ausführen, E-Mails selbst abschicken. Vor dem Aufräumen und Herunterfahren fragt er nach.
+Erstellte Dateien liegen in **Dokumente > Jarvis**. Fotos kommen von Openverse und Wikimedia Commons, die Nachweise stehen auf der letzten Folie.
 
-## Claude verbinden (optional)
+**Feste Grenzen:** Er löscht und überschreibt nichts von selbst und schickt keine E-Mails ab. Vor Befehlen, Aufräumen, Herunterfahren und dem Start geladener Programme musst du zustimmen. Gib nur Befehle frei, deren Erklärung du verstehst.
 
-Ohne Einrichtung öffnet „Frag Claude …“ die Webseite mit der fertigen Frage. Mit einem Claude-Abo antwortet Claude direkt in Jarvis:
-
-1. PowerShell öffnen und `irm https://claude.ai/install.ps1 | iex` eingeben.
-2. Danach `claude` eingeben und mit dem eigenen Konto anmelden.
-3. Jarvis neu starten.
-
-Dann geht auch „Erstelle eine Präsentation über … **mit Claude**“. Das verbraucht dein normales Claude-Limit.
-
-## Schneller oder klüger
+## Gratis-Modell: schneller oder klüger
 
 - „Wie schnell bist du?“ zeigt, ob das Modell auf der Grafikkarte rechnet.
 - `5_besseres_modell.bat` lädt das neuere Modell `gemma4:e2b` (mehrere GB). In den Einstellungen wechselst du jederzeit zurück.
@@ -69,7 +71,8 @@ Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README
 - Chrome schickt das Gesprochene zur Erkennung an Google.
 - edge-tts schickt Jarvis' Antworten an Microsoft. Mit `"tts_provider": "browser"` lässt sich das abschalten.
 - Suche, Nachrichten und Wetter laufen über DuckDuckGo und andere Suchdienste, tagesschau.de und open-meteo.com.
-- „Frag Claude/ChatGPT …“ schickt die Frage an den jeweiligen Anbieter.
+- Mit Claude als Gehirn gehen deine Fragen, das Gedächtnis und alles, was er dafür liest oder ansieht (Dateien, Bildschirm, Zwischenablage), an Anthropic. Ob das zum Training benutzt werden darf, stellst du auf claude.ai unter Einstellungen, Datenschutz ein.
+- Für Fotos in Präsentationen geht nur das Suchwort an Openverse und Wikimedia Commons.
 - Gedächtnis (`gedaechtnis.json`) und Notizen bleiben auf dem PC. Das Gedächtnis wird dem Sprachmodell mitgegeben, mit Gemini also auch Google.
 - Mit Gemini gehen Fragen und Bildschirmfotos an Google. Vorher Passwörter, Banking und Kundendaten schließen.
 - `config.json` enthält den Schlüssel. Nie weitergeben oder hochladen.
@@ -78,6 +81,9 @@ Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README
 
 | Problem | Lösung |
 |---|---|
+| „Claude ist nicht angemeldet“ | `6_claude_verbinden.bat` noch einmal starten |
+| Er antwortet zu früh oder zu spät | Einstellungen, Wartezeit ändern |
+| Er unterbricht sich selbst | In den Einstellungen das Unterbrechen per Stimme ausschalten oder Kopfhörer benutzen |
 | Kein Ton | Einmal ins Fenster klicken |
 | „Kontingent erschöpft“ | Warten oder Ollama benutzen |
 | Stimme klingt plötzlich anders | edge-tts ist gestört, die Browser-Stimme springt ein. `1_installieren.bat` neu starten |
