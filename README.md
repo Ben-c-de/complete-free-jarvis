@@ -49,6 +49,10 @@ Eingabeaufforderung im Jarvis-Ordner öffnen und eingeben:
 
 Zusätzliche Programme beim Start: `apps`, `spotify_track` und `browser_url` in `config.json`.
 
+## Jarvis auf dem Raspberry Pi 5
+
+Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README.md).
+
 ## Datenschutz
 
 - Chrome schickt das Gesprochene zur Erkennung an Google.

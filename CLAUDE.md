@@ -10,6 +10,8 @@ Jarvis: deutscher Sprachassistent für Windows, kostenlose Variante. Der Nutzer 
 - `aktualisieren.py` – holt die neueste Version aus dem Repo, lässt `config.json` stehen
 - `frontend/` – Lackrot, Gold und Reaktorlicht; Mikrofon bleibt aus, bis der Server `done` meldet
 - `scripts/` – Doppelklatschen und Start aller Programme
+- `gespraech.py` – von PC und Pi gemeinsam genutzt
+- `pi/` – Sprachassistent für den Raspberry Pi 5 (systemd-Dienst `jarvis`), eigene `requirements.txt`
 - `tests/` – `python -m pytest tests`
 
 Regeln: Server nur an 127.0.0.1 binden, Origin-Prüfung im WebSocket behalten, `OPEN` nur für http/https. Keine Schlüssel in Code oder Chat. Keine kostenpflichtigen Dienste einbauen.
