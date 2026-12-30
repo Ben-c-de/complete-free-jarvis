@@ -41,11 +41,7 @@ Neue Version holen: `3_aktualisieren.bat` starten, deine Einstellungen bleiben e
 
 ## Doppelklatschen (optional)
 
-Eingabeaufforderung im Jarvis-Ordner öffnen und eingeben:
-
-```
-.venv\Scripts\python.exe scripts\clap-trigger.py
-```
+`4_klatschen.bat` starten und das Fenster minimieren. Zweimal klatschen öffnet Jarvis.
 
 Zusätzliche Programme beim Start: `apps`, `spotify_track` und `browser_url` in `config.json`.
 
