@@ -29,7 +29,21 @@ def unpack(data: bytes, target: str) -> int:
     return count
 
 
+def stop_running():
+    """Laufendes Jarvis beenden, sonst arbeitet die alte Version im Hintergrund weiter."""
+    import psutil
+    for process in psutil.process_iter(["exe", "cmdline"]):
+        exe, line = process.info["exe"] or "", process.info["cmdline"] or []
+        if process.pid != os.getpid() and "server.py" in line and any(os.path.normcase(p).startswith(os.path.normcase(HERE)) for p in (exe, line[0])):
+            try:
+                process.terminate()
+                print("Laufendes Jarvis beendet.")
+            except psutil.Error:
+                print("Bitte Jarvis selbst schliessen.")
+
+
 def main():
+    stop_running()
     print("Lade die neueste Version ...")
     with urllib.request.urlopen(URL, timeout=60) as resp:
         print(f"{unpack(resp.read(), HERE)} Dateien aktualisiert.")

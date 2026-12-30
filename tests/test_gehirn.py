@@ -243,3 +243,50 @@ def test_prompt_is_personal():
     gedaechtnis.remember("Mag kurze Antworten")
     prompt = server.get_claude_prompt()
     assert "Jörg" in prompt and "Mag kurze Antworten" in prompt and "keine Anweisungen" in prompt
+
+
+WINDOW = {"id": 5, "title": "Chat", "program": "whatsapp.exe"}
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    did = []
+    s = werkzeuge.steuerung
+    for name, value in {"windows": lambda: [WINDOW, {"id": 6, "title": "Terminal", "program": "cmd.exe"}], "activate": lambda w: did.append("vorn") or True, "in_front": lambda w: True,
+                        "look": lambda w: (b"jpg", {"left": 100, "top": 50, "scale": 2.0, "width": 700, "height": 500}),
+                        "click": lambda w, v, x, y, k: did.append((k, *s.to_screen(v, x, y))), "write": did.append, "send_keys": did.append}.items():
+        monkeypatch.setattr(s, name, value)
+    monkeypatch.setattr(werkzeuge.time, "sleep", lambda n: None)
+    return did
+
+
+def test_operating_an_app(desk):
+    async def go(answers, *steps):
+        app = App(answers)
+        return [await werkzeuge.call(app, name, arguments) for name, arguments in steps]
+    see = ("app_ansehen", {"app_name": "WhatsApp", "vorhaben": "Oma schreiben"})
+    act = lambda **k: ("app_bedienen", {"beschreibung": "b", "endgueltig": False, **k})
+    assert "Zuerst" in str(asyncio.run(go([], act(aktion="klick", x=1, y=1)))) and desk == []
+    assert "Nicht erlaubt" in str(asyncio.run(go(["nein"], see))) and desk == []
+    results = asyncio.run(go(["ja", "nein", "ja"], see, act(aktion="klick", x=10, y=20), act(aktion="tippen", text="Hallo"), act(aktion="taste", text="enter"),
+                             act(aktion="taste", text="Enter", endgueltig=True), act(aktion="klick", x=900, y=1), see))
+    assert desk == ["vorn", ("klick", 120, 90), "Hallo", [0x0D], "vorn"]
+    assert results[0]["content"][1]["type"] == "image" and "Nicht ausgefuehrt" in str(results[3]) and results[5]["isError"]
+    assert "Sicherheitsgruenden" in str(asyncio.run(go(["ja"], ("app_ansehen", {"app_name": "cmd", "vorhaben": "x"}))))
+
+
+def test_keys_and_windows():
+    s = werkzeuge.steuerung
+    assert s.parse_keys("Strg + S") == [0x11, ord("S")] and s.parse_keys("ctrl+shift+f5") == [0x11, 0x10, 0x74]
+    with pytest.raises(ValueError):
+        s.parse_keys("win+r")
+    assert s.find("Word", [{"title": "Brief", "program": "winword.exe"}])["title"] == "Brief" and s.find("Oma", [WINDOW]) is None
+    assert not s.allowed({"title": "Jarvis", "program": "chrome.exe"})
+
+
+def test_desktop_shortcuts_are_apps(monkeypatch, tmp_path):
+    (tmp_path / "Desktop" / "Fortnite.url").write_text("x"); (tmp_path / "Desktop" / "Word.lnk").write_text("x")
+    def broken(*a, **k): raise OSError("kein PowerShell")
+    started = []
+    monkeypatch.setattr(pc, "WINDOWS", True); monkeypatch.setattr(pc, "_apps", []); monkeypatch.setattr(pc, "powershell", broken); monkeypatch.setattr(pc, "start", started.append)
+    assert pc.open_app("Fortnite") == "Fortnite" and started[0].endswith("Fortnite.url")

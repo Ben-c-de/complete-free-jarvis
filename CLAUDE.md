@@ -5,6 +5,8 @@ Jarvis: deutscher Sprachassistent für Windows, kostenlose Variante. Der Nutzer 
 - `server.py` – FastAPI-Server, Ablauf einer Anfrage. Persönlichkeit für Claude in `get_claude_prompt()`, für das lokale Modell in `get_system_prompt()` (kurz und stabil halten, sonst liest Ollama ihn jedes Mal neu)
 - `gehirn.py` – Claude über das Programm Claude Code und das Abo des Nutzers: `Conversation` (dauerhafter Prozess, stream-json) und `Claude.ask` (Einzelauftrag, auch mit Schema)
 - `werkzeuge.py` – Werkzeuge für Claude (MCP unter `/mcp`). Neue Fähigkeit = Funktion mit `@tool`
+- `steuerung.py` – Apps bedienen (Fenster, Klick, Tastatur) nur in der freigegebenen App, `BLOCKED` nicht aufweichen
+- `pruefen.py` – Selbsttest für `7_pruefen.bat`
 - `folien.py` – gestaltete Präsentationen: Schema, Gestaltungsregeln, eine `make_`-Methode je Folienart, freie Fotos
 - `befehle.py` – `RULES` erkennt klare Befehle ohne Modell, `Skills.do_*` führt sie aus. Mit Claude gelten nur die kurzen Handgriffe aus `INSTANT`
 - `pc.py` – Programme, Dateien, Lautstärke, Fenster (Windows)

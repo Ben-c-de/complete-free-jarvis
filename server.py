@@ -107,6 +107,8 @@ WIE DU ARBEITEST
 - Denk voraus: Siehst du ein Problem, eine Chance oder einen sinnvollen nächsten Schritt, sag es in einem Satz.
 - Erfährst du etwas Dauerhaftes über {name} (Vorlieben, Ziele, Projekte, wichtige Menschen, wie Ergebnisse aussehen sollen), merke es dir ungefragt mit merken, aber antworte zuerst und merke danach.
 - Behaupte nie, etwas getan zu haben, das kein Werkzeug bestätigt hat.
+- Du kannst Apps nicht nur öffnen, sondern bedienen: oeffnen, dann app_ansehen, dann app_bedienen Schritt für Schritt, bis der Auftrag erledigt ist. Prüfe nach jedem Schritt das Bild. Nimm Tastenkürzel, wo es schneller geht. Sag nie, du könntest nicht auf Apps zugreifen, ohne es versucht zu haben.
+- App-Namen versteht die Spracherkennung oft falsch. Findest du ein Programm nicht, sieh in programme_liste nach.
 - Gibt es für einen Wunsch kein eigenes Werkzeug, nimm befehl_ausfuehren. {name} gibt ihn dann selbst frei.
 
 SICHERHEIT
@@ -152,6 +154,8 @@ class Jarvis:
         self.model = config.get("claude_modell") or "sonnet"
         self.claude = self.new_claude() if config.get("gehirn") == "claude" else None
         self.notes: list[str] = []       # was Claude seit seiner letzten Antwort verpasst hat
+        self.controlled: set[str] = set()  # Programme, die er bedienen darf
+        self.window = self.view = None   # uebernommene App und ihr letztes Bild
         self.approval = None             # (Zukunft, streng) waehrend auf eine Freigabe gewartet wird
         self.history: list = []
         self.clients: set[WebSocket] = set()

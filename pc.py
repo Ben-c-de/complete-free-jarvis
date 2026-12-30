@@ -25,7 +25,7 @@ def powershell(script: str, timeout: float = 15, **values) -> str:
     """Festes Skript ausfuehren. Werte kommen nur als Umgebungsvariablen hinein, nie als Text im Befehl."""
     env = {**os.environ, **{f"J_{k.upper()}": v for k, v in values.items()}}
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + script],
+        [shutil.which("powershell") or os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + script],
         env=env, capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return result.stdout.decode("utf-8", "replace").strip()
 
@@ -107,15 +107,35 @@ BUILT_IN = {"rechner": "calc.exe", "editor": "notepad.exe", "explorer": "explore
 _apps: list[dict] = []
 
 
-def load_apps() -> list[dict]:
-    """Alle Programme aus dem Startmenue, auch die aus dem Microsoft Store."""
+def shortcuts() -> list[dict]:
+    """Verknuepfungen vom Desktop und aus dem Startmenue, z. B. Spiele. Klappt auch ohne PowerShell."""
+    data, public = os.environ.get("APPDATA", ""), os.environ.get("PUBLIC", "")
+    menu = os.path.join("Microsoft", "Windows", "Start Menu", "Programs")
+    places = [folder("Desktop"), public and os.path.join(public, "Desktop"), data and os.path.join(data, menu),
+              os.environ.get("PROGRAMDATA") and os.path.join(os.environ["PROGRAMDATA"], menu)]
+    found = []
+    for place in filter(None, places):
+        for path, dirs, files in os.walk(place):
+            if path.count(os.sep) - place.count(os.sep) >= 3:
+                dirs.clear()
+            found += [{"Name": os.path.splitext(f)[0], "Path": os.path.join(path, f)} for f in files if f.lower().endswith((".lnk", ".url", ".appref-ms"))]
+    return found
+
+
+def load_apps(fresh: bool = False) -> list[dict]:
+    """Alle Programme: Startmenue, Microsoft Store und Desktop-Symbole."""
     global _apps
-    if WINDOWS and not _apps:
+    if WINDOWS and (fresh or not _apps):
+        listed = []
         try:
             found = json.loads(powershell("Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress", 30) or "[]")
-            _apps = [a for a in (found if isinstance(found, list) else [found]) if a.get("Name") and a.get("AppID")]
+            listed = [a for a in (found if isinstance(found, list) else [found]) if a.get("Name") and a.get("AppID")]
         except (OSError, ValueError, subprocess.SubprocessError) as e:
-            print(f"  Programmliste: {type(e).__name__}", flush=True)
+            print(f"  Programmliste: {type(e).__name__}: {e}", flush=True)
+        known = {simple(a["Name"]) for a in listed}
+        extra = {simple(a["Name"]): a for a in reversed(shortcuts()) if simple(a["Name"]) not in known}
+        _apps = listed + list(extra.values())
+        print(f"  Programme gefunden: {len(_apps)}", flush=True)
     return _apps
 
 
@@ -135,11 +155,16 @@ def find_app(name: str, apps: list[dict]) -> dict | None:
 
 def open_app(name: str) -> str | None:
     """Programm starten. Liefert den gefundenen Namen oder None."""
-    app = find_app(name, load_apps())
-    if app:
-        subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + app["AppID"]])
-        return app["Name"]
     key = ALIASES.get(simple(name), simple(name))
+    app = find_app(name, load_apps())
+    if not app and WINDOWS and key not in BUILT_IN:
+        app = find_app(name, load_apps(fresh=True))  # vielleicht gerade erst installiert
+    if app and app.get("Path"):
+        start(app["Path"])
+        return app["Name"]
+    if app:
+        subprocess.Popen([os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe"), "shell:AppsFolder\\" + app["AppID"]])
+        return app["Name"]
     if WINDOWS and key in BUILT_IN:
         start(BUILT_IN[key])
         return name

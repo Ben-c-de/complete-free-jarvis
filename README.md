@@ -45,6 +45,7 @@ Es gibt keine feste Befehlsliste, sag es in deinen Worten. Zur Verfügung stehen
 - deine Dateien suchen, lesen, zusammenfassen (Desktop, Dokumente, Downloads, Bilder, Musik, Videos)
 - Programme, Musik, Lautstärke, Bildschirm ansehen, Zwischenablage, Erinnerungen, Notizen
 - sich merken, was dir wichtig ist
+- Apps bedienen: Er sieht das Fenster, klickt und tippt. Je App fragt er einmal, vor dem Senden, Kaufen oder Löschen jedes Mal
 - alles andere über einen PowerShell-Befehl, den **du vorher siehst und freigibst**
 
 Erstellte Dateien liegen in **Dokumente > Jarvis**. Fotos kommen von Openverse und Wikimedia Commons, die Nachweise stehen auf der letzten Folie.
@@ -78,6 +79,8 @@ Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README
 - `config.json` enthält den Schlüssel. Nie weitergeben oder hochladen.
 
 ## Probleme
+
+`7_pruefen.bat` zeigt, was auf deinem PC klappt und was nicht.
 
 | Problem | Lösung |
 |---|---|
