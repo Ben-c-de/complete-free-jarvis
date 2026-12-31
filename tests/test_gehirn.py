@@ -96,7 +96,9 @@ def test_tool_door_is_locked():
     assert client.post("/mcp", json=ask).status_code == 403
     assert client.post("/mcp", json=ask, headers={"authorization": "Bearer x"}).status_code == 403
     assert client.post("/mcp", json=ask, headers={**good, "origin": "https://evil.example"}).status_code == 403
-    tools = client.post("/mcp", json=ask, headers=good).json()["result"]["tools"]
+    answer = client.post("/mcp", json=ask, headers=good)
+    assert "content-length" not in answer.headers  # sonst macht Norton die Antwort unlesbar
+    tools = answer.json()["result"]["tools"]
     assert {"befehl_ausfuehren", "praesentation_erstellen", "datei_lesen"} <= {t["name"] for t in tools}
     assert client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=good).status_code == 202
 
