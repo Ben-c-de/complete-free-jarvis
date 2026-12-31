@@ -210,6 +210,29 @@ def test_never_ask(tmp_path, monkeypatch):
     assert "nur, wenn" in server.get_claude_prompt()
 
 
+def test_recycle_bin_and_windows(tmp_path, monkeypatch):
+    import steuerung
+    gone, moved = [], []
+    monkeypatch.setattr(pc, "recycle", gone.append)
+    (tmp_path / "Desktop" / "alt.txt").write_text("x"); path = str(tmp_path / "Desktop" / "alt.txt")
+    assert "Nicht ausgefuehrt" in use("in_papierkorb", "nein", pfade=[path])[1] and not gone  # Standard: fragen
+    monkeypatch.setitem(server.config, "rueckfragen", "nie")
+    assert "alt.txt" in use("in_papierkorb", pfade=[path])[1] and len(gone) == 1
+    assert "Hauptordnern" in use("in_papierkorb", pfade=[str(tmp_path / "Desktop")])[1]
+    assert "ausserhalb" in use("in_papierkorb", pfade=[os.environ.get("WINDIR", "/etc")])[1] and len(gone) == 1
+    windows = [{"id": 1, "title": "Jarvis Klatschen", "program": "cmd.exe"}, {"id": 2, "title": "Jarvis", "program": "chrome.exe"}]
+    monkeypatch.setattr(steuerung, "windows", lambda: windows); monkeypatch.setattr(steuerung, "arrange", lambda w, how: moved.append((w["id"], how)) or True)
+    assert use("fenster_anordnen", app_name="Jarvis", aktion="minimieren")[1] == "Erledigt." and moved == [(2, "minimieren")]
+    assert befehle.instant("Minimiere alle Fenster")[0] == "DESKTOP" and befehle.instant("Minimiere bitte dein Fenster") is None
+
+
+def test_approved_command_is_readable(monkeypatch):
+    seen = []
+    monkeypatch.setattr(pc, "powershell", lambda script, timeout=15, **values: seen.append((script, values)) or "ok")
+    pc.run_approved("Get-Date")
+    assert "Get-Date" in seen[0][0] and not seen[0][1]
+
+
 def test_mail_opens_with_attachment(tmp_path, monkeypatch):
     from email import message_from_bytes, policy
     opened = []
