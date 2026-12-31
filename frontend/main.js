@@ -396,20 +396,19 @@ function speakInBrowser(text, finish) {
 
 // ---------- Zuhören ----------
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const NAME = /\b(jarvis|jarwis|dscharvis|dschawis|tscharwis|java's)\b/i;
-const STOP = /\b(stopp?|jarvis|jarwis|warte|halt|moment|ruhe|sei still)\b/gi;
+const STOP = /\b(stopp?|warte|halt|moment|ruhe|sei still)\b/gi;
 // Endet der Satz so, kommt fast sicher noch etwas
 const OPEN_END = /(?:,|\b(?:und|oder|aber|also|dass|weil|wenn|ob|der|die|das|den|dem|ein|eine|einen|einem|einer|mit|für|von|zu|zum|zur|im|in|an|auf|über|bei|aus|nach|wie|als|sondern|damit|dann|noch|mein|meine|meinen|ich|er|sie|es|soll|kann|möchte|will|äh|ähm|hm|quasi|irgendwie|zum beispiel))$/i;
 // Kurze Handgriffe brauchen keine Bedenkzeit
 const QUICK = /^(?:jarvis,? )?(?:bitte )?(?:stopp?|pause|weiter|ja|nein|(?:mach )?(?:lauter|leiser)|nächstes lied|wie spät ist es|wie viel uhr ist es|ausführen|(?:öffne|starte|schließe?) [\wäöüß.-]+)$/i;
-const PATIENCE = { kurz: 1300, normal: 2200, lang: 3800 };
+// Lieber zu früh als zu spät: Weiterreden hält die Antwort an und ergänzt den Satz
+const PATIENCE = { kurz: 500, normal: 800, lang: 2200 };
 const MERGE = 6000;      // so lange nach dem Absenden zählt Weiterreden noch zum selben Satz
 
 let recognition = null;
 let listening = false;
 let paused = false;
 let micBlocked = false;
-let lastAnswer = 0;
 let settle;
 let draft = '';          // was gerade gesagt wird, auch über Sprechpausen hinweg
 let kept = '';           // Teil davon aus früheren Abschnitten der Erkennung
@@ -428,13 +427,14 @@ function clearDraft() {
     $('heard').textContent = '';
 }
 
-function patience(text) {
-    if (QUICK.test(text.trim())) return 650;
+// final: Chrome ist sicher, dass der Satz zu Ende ist, dafür hat es selbst schon gewartet
+function patience(text, final) {
+    if (QUICK.test(text.trim())) return final ? 100 : 450;
     const base = PATIENCE[localStorage.getItem('patience')] || PATIENCE.normal;
-    return OPEN_END.test(text.trim()) ? base + 1800 : base;
+    return OPEN_END.test(text.trim()) ? base + 1200 : final ? base * .35 : base;
 }
 
-function heard(text) {
+function heard(text, final) {
     // Er spricht gerade: nur ein deutliches Stoppwort unterbricht ihn, sein eigenes Echo nicht
     if (playing) {
         const own = words(spokenNow);
@@ -450,9 +450,10 @@ function heard(text) {
         if (/^(?:jarvis,? )?(?:stopp?|abbrechen|halt|vergiss es)\b/i.test(text)) { clearDraft(); interrupt(); }
         return;
     }
-    // Kurz nach einer Antwort geht das Gespräch auch ohne Namen weiter
-    if ($('wake').checked && !busy && !asking && !NAME.test(text) && Date.now() - lastAnswer > 15000) return;
-    if (words(text) === words(draft)) return;  // nur die Endfassung desselben Satzes
+    if (words(text) === words(draft)) {  // nur die Endfassung desselben Satzes: jetzt geht es schneller
+        if (final && text !== sentText) { clearTimeout(settle); settle = setTimeout(finishSentence, patience(text, true)); }
+        return;
+    }
     draft = text;
     if (busy && !asking) {
         if (words(text) === words(sentText)) return;
@@ -465,7 +466,7 @@ function heard(text) {
     }
     $('heard').textContent = text;
     clearTimeout(settle);
-    settle = setTimeout(finishSentence, patience(text));
+    settle = setTimeout(finishSentence, patience(text, final));
 }
 
 function finishSentence() {
@@ -485,7 +486,7 @@ if (SpeechRecognition) {
         count = event.results.length;
         const now = [...event.results].slice(from).map(r => r[0].transcript.trim()).filter(Boolean).join(' ');
         const text = `${kept} ${now}`.trim();
-        if (text) heard(text);
+        if (text) heard(text, event.results[count - 1].isFinal);
     };
     recognition.onend = () => {
         listening = false;
@@ -504,13 +505,12 @@ if (SpeechRecognition) {
 }
 
 function resume() {
-    lastAnswer = Date.now();
     if (held.length && !draft && !busy && !playing) { queue.push(...held.splice(0)); playNext(); return; }
     if (!recognition) { setState('idle', 'Zum Zuhören bitte Google Chrome installieren'); return; }
     if (micBlocked) { setState('idle', 'Mikrofon ist blockiert'); return; }
     if (paused) { setState('idle'); return; }
     if (!draft) restartListening();  // was von seiner eigenen Stimme übrig ist, verwerfen
-    setState('listening', asking ? 'Darf ich?' : $('wake').checked ? 'Sag „Jarvis“' : STATUS.listening);
+    setState('listening', asking ? 'Darf ich?' : STATUS.listening);
 }
 
 function startListening() {
@@ -578,11 +578,6 @@ $('composer').addEventListener('submit', event => {
 });
 $('voice').addEventListener('change', event => { if (playing || busy) interrupt(); request({ voice: event.target.value }); });
 $('brain').addEventListener('change', event => { if (playing || busy) interrupt(); request({ brain: event.target.value }); });
-$('wake').checked = localStorage.getItem('wake') === '1';
-$('wake').addEventListener('change', event => {
-    localStorage.setItem('wake', event.target.checked ? '1' : '0');
-    if (!busy && !playing) resume();
-});
 $('patience').value = localStorage.getItem('patience') || 'normal';
 $('patience').addEventListener('change', event => localStorage.setItem('patience', event.target.value));
 $('barge').checked = localStorage.getItem('barge') !== '0';
