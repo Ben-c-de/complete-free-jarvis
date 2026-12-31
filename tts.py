@@ -12,6 +12,14 @@ import re
 
 import edge_tts
 
+try:
+    # Virenscanner wie Norton pruefen verschluesselte Verbindungen mit einem eigenen Zertifikat. Windows kennt es,
+    # edge-tts nicht. Geprueft wird weiterhin, nur zusaetzlich gegen die Zertifikate, denen das System vertraut.
+    from edge_tts.network import SSL_CTX
+    SSL_CTX.load_default_certs()
+except (ImportError, OSError) as e:
+    print(f"  Stimme: Zertifikate von Windows nicht geladen: {type(e).__name__}", flush=True)
+
 # Die "Multilingual"-Stimmen sind die neuere Generation und klingen am natuerlichsten.
 VOICES = {
     "de-DE-FlorianMultilingualNeural": "Florian, natürlich",

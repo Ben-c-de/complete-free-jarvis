@@ -17,6 +17,7 @@ WINDOWS = sys.platform == "win32"
 BLOCKED = {"cmd.exe", "powershell.exe", "pwsh.exe", "powershell_ise.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe", "wsl.exe", "bash.exe",
            "regedit.exe", "mmc.exe", "taskmgr.exe", "explorer.exe", "consent.exe", "credentialuibroker.exe", "securityhealthhost.exe",
            "keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe"}
+HOST = "applicationframehost.exe"  # gemeinsamer Rahmen der Store-Apps, sagt nicht, welche App es ist
 # Hier schickt Enter etwas ab: immer nachfragen, egal was das Modell meint
 MESSENGERS = re.compile(r"whatsapp|telegram|signal|discord|slack|teams|outlook|olk|thunderbird|skype|hxoutlook")
 KEYS = {"enter": 0x0D, "tab": 0x09, "esc": 0x1B, "leertaste": 0x20, "rueck": 0x08, "entf": 0x2E, "hoch": 0x26, "runter": 0x28, "links": 0x25, "rechts": 0x27,
@@ -34,6 +35,8 @@ if WINDOWS:
         user32.SetProcessDPIAware()
     PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = [PROC, wintypes.LPARAM]
+    user32.EnumChildWindows.argtypes = [wintypes.HWND, PROC, wintypes.LPARAM]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     for name, arguments, result in (
             ("IsWindowVisible", [wintypes.HWND], wintypes.BOOL), ("IsWindow", [wintypes.HWND], wintypes.BOOL), ("IsIconic", [wintypes.HWND], wintypes.BOOL),
             ("GetWindowTextLengthW", [wintypes.HWND], ctypes.c_int), ("GetWindowTextW", [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
@@ -81,6 +84,25 @@ def windows() -> list[dict]:
 
 
 def program_of(handle) -> str:
+    """Programm hinter einem Fenster. Store-Apps stecken in einem gemeinsamen Rahmen (HOST): dann zaehlt die App darin,
+    sonst gaelte die Freigabe fuer den Rechner auch fuer die Windows-Einstellungen."""
+    name = process_name(handle)
+    if name != HOST:
+        return name
+    inside = []
+
+    @PROC
+    def look(child, _):
+        kind = ctypes.create_unicode_buffer(100)
+        user32.GetClassNameW(child, kind, 100)
+        if kind.value == "Windows.UI.Core.CoreWindow":
+            inside.append(process_name(child))
+        return True
+    user32.EnumChildWindows(handle, look, 0)
+    return next((n for n in inside if n and n != HOST), HOST)
+
+
+def process_name(handle) -> str:
     number = wintypes.DWORD()
     user32.GetWindowThreadProcessId(handle, ctypes.byref(number))
     try:
@@ -89,8 +111,20 @@ def program_of(handle) -> str:
         return ""
 
 
+def identify(window: dict) -> dict:
+    """Minimierte Store-Apps verraten nicht, wer sie sind: erst wiederherstellen, dann noch einmal nachsehen."""
+    if window["program"] != HOST:
+        return window
+    user32.ShowWindow(window["id"], 9)
+    for _ in range(15):
+        if (name := program_of(window["id"])) != HOST:
+            return {**window, "program": name}
+        time.sleep(.2)
+    return window
+
+
 def allowed(window: dict) -> bool:
-    return bool(window["program"]) and window["program"] not in BLOCKED and not window["title"].startswith("Jarvis")
+    return window["program"] not in ("", HOST) and window["program"] not in BLOCKED and not window["title"].startswith("Jarvis")
 
 
 def find(name: str, among: list[dict]) -> dict | None:

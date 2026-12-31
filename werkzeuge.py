@@ -275,6 +275,7 @@ async def app_ansehen(app, app_name, vorhaben):
         await asyncio.sleep(.7)
     if not window:
         return "Kein offenes Fenster gefunden. Offen sind:\n" + await offene_fenster(app)
+    window = await asyncio.to_thread(steuerung.identify, window)
     if not steuerung.allowed(window):
         return "Dieses Programm darf ich aus Sicherheitsgruenden nicht bedienen."
     if window["program"] not in app.controlled:
