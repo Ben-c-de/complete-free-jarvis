@@ -241,6 +241,14 @@ def test_photo_sources():
     assert data[:2] == b"\xff\xd8" and credit == "Rad, Eva, CC BY-SA 4.0, Wikimedia Commons"
 
 
+def test_wikimedia_gets_allowed_sizes():
+    base = "https://upload.wikimedia.org/wikipedia/commons"
+    assert folien._smaller(f"{base}/a/ab/Rad_%C3%A4.jpg", 4000) == f"{base}/thumb/a/ab/Rad_%C3%A4.jpg/1920px-Rad_%C3%A4.jpg"
+    assert folien._smaller(f"{base}/a/ab/Rad.JPG", 1500).endswith("/1280px-Rad.JPG")
+    for url, width in ((f"{base}/a/ab/Rad.jpg", 900), (f"{base}/a/ab/Rad.jpg", None), ("https://live.staticflickr.com/1/rad.jpg", 4000)):
+        assert folien._smaller(url, width) == url
+
+
 def test_prompt_is_personal():
     gedaechtnis.remember("Mag kurze Antworten")
     prompt = server.get_claude_prompt()
