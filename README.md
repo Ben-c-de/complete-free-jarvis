@@ -33,7 +33,7 @@ Neue Version holen: `3_aktualisieren.bat` starten, deine Einstellungen bleiben e
 
 - Einfach reden. Jarvis wartet, bis du fertig bist. Wie lange, stellst du unter **Einstellungen** ein.
 - Redest du weiter, während er schon nachdenkt, hält er an und nimmt den ganzen Satz.
-- „Stopp“ oder „Jarvis“ unterbricht ihn, ein Klick auf die Kugel auch. Sonst schaltet der Klick das Mikrofon aus und an.
+- „Stopp“ unterbricht ihn jederzeit, ein Klick auf die Kugel oder die Taste Esc auch. Sonst schaltet der Klick das Mikrofon aus und an.
 
 ## Was er mit Claude kann
 
