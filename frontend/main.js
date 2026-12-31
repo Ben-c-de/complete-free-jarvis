@@ -275,6 +275,7 @@ function submit(text, more = false) {
 
 function interrupt(quiet = false) {
     if (busy) ws.send(JSON.stringify({ stop: true }));
+    speakUp();
     turn += 1;  // was jetzt noch kommt, gehört zur alten Antwort
     busy = asking = false;
     queue.length = 0;
@@ -294,7 +295,8 @@ const queue = [];
 let playing = false;
 let currentAudio = null;
 let finishCurrent = null;
-let audioContext, analyser, wave;
+const VOLUME = .4;  // bei voller Lautstärke übertönt er am Mikrofon jeden Zuruf
+let audioContext, analyser, volume, wave;
 
 function setupAudio() {
     if (audioContext) return;
@@ -302,7 +304,9 @@ function setupAudio() {
     analyser = audioContext.createAnalyser();
     analyser.fftSize = 512;
     wave = new Uint8Array(analyser.fftSize);
-    analyser.connect(audioContext.destination);
+    volume = audioContext.createGain();  // zum Leiserwerden, wenn jemand dazwischenruft
+    volume.gain.value = VOLUME;
+    analyser.connect(volume).connect(audioContext.destination);
 }
 
 Orb.listen(() => {
@@ -345,7 +349,7 @@ async function playNext() {
         return;
     }
     const first = !playing;
-    playing = answered = true;  // vor dem Neustart, damit die Erkennung die gefilterte Aufnahme nimmt
+    playing = answered = true;
     if (first) { clearDraft(); restartListening(); }
     const own = ++speech;
     let done = false;
@@ -442,17 +446,18 @@ function calledOut(text, pattern) {
     return often(text) > often(spokenNow);
 }
 
+// Er denkt noch nach: „Stopp“ zählt immer, „halt“ und „warte“ nur allein, sonst sind es Füllwörter
+function callsOff(text) {
+    const all = words(text), sent = words(sentText);
+    const extra = sent && all.startsWith(sent) ? all.slice(sent.length).trim() : all;
+    return Boolean(extra) && (extra.search(CANCEL) >= 0 || !extra.replace(STOP, '').trim());
+}
+
 function heard(text, final) {
     // Er spricht oder arbeitet: nur ein Stoppwort hält ihn an, sein eigenes Echo nicht
     const speaking = playing || (busy && !asking && answered);
-    if (speaking || (busy && !asking && Date.now() - sentAt > MERGE)) {
-        if (calledOut(text, speaking ? STOP : CANCEL)) {
-            stoppedAt = Date.now();
-            clearDraft();
-            interrupt();
-        }
-        return;
-    }
+    if (speaking ? calledOut(text, STOP) : busy && !asking && callsOff(text)) { stopNow(); return; }
+    if (speaking || (busy && !asking && Date.now() - sentAt > MERGE)) return;
     // „Stopp, stopp!“: Der Nachklang ist keine neue Frage
     if (Date.now() - stoppedAt < 3000 && !words(text).replace(STOP, '').trim()) { clearDraft(); restartListening(); return; }
     if (words(text) === words(draft)) {  // nur die Endfassung desselben Satzes: jetzt geht es schneller
@@ -501,7 +506,6 @@ if (SpeechRecognition) {
         setTimeout(startListening, 120);
     };
     recognition.onerror = event => {
-        if (filtered && !['no-speech', 'aborted'].includes(event.error)) { filterBroken = true; return; }
         if (event.error === 'not-allowed') {
             micBlocked = true;
             setState('idle', 'Mikrofon ist blockiert');
@@ -519,32 +523,110 @@ function resume() {
     setState('listening', asking ? 'Darf ich?' : STATUS.listening);
 }
 
-// Während er spricht, hört die Erkennung über eine Aufnahme zu, aus der Chrome seine Stimme
-// herausfiltert. Sonst geht ein „Stopp“ im Lautsprecher unter. Klappt das nicht, geht es wie immer weiter.
+// ---------- Unterbrechen ----------
+// Solange Jarvis laut spricht, überhört die Worterkennung ein „Stopp“ leicht. Darum wird er sofort leise, sobald sich
+// am Mikrofon etwas anderes tut als seine eigene Stimme (die filtert Chrome heraus, aber nicht restlos).
+// Hört man dann ein Stoppwort oder einen kurzen Zuruf, ist Schluss. Sonst spricht er normal weiter.
 let microphone = null;
-let filtered = false;
-let filterBroken = false;
+let echo = -60;          // Grundgeräusch im Raum und Rest seiner Stimme nach dem Filter (Dezibel, gleitender Mittelwert)
+let loudFor = 0;         // Millisekunden am Stück
+let learned = 0;         // so lange (Millisekunden) hat der Filter seine Stimme schon gehört
+let clearFor = 0;        // davon deutlich herausragend, nicht nur ein Rest von ihm
+let hold = null;         // { since, last, call, voice } solange er leise ist: seit wann, zuletzt laut, Zuruf und Stimme in Millisekunden
+const loudness = () => Math.min(-12, Math.max(-36, echo + 15));  // in lauten Räumen muss man lauter rufen
+
+// Meldet alle 20 Millisekunden die Lautstärke und ob der Laut eine Tonhöhe hat wie eine Stimme (80 bis 400 Hertz).
+// Klopfen, Tippen und Rascheln haben keine.
+const METER = `registerProcessor('meter', class extends AudioWorkletProcessor {
+    constructor() { super(); this.sum = 0; this.n = 0; this.step = Math.round(sampleRate / 8000); this.part = 0; this.k = 0; this.last = new Float32Array(320); this.at = 0; }
+    process([input]) {
+        for (const v of input[0] || []) {
+            this.sum += v * v; this.n++; this.part += v;
+            if (++this.k === this.step) { this.last[this.at++ % 320] = this.part / this.step; this.part = this.k = 0; }
+        }
+        if (this.n >= sampleRate / 50) {
+            const db = 10 * Math.log10(this.sum / this.n + 1e-9);
+            this.port.postMessage([db, db > -45 && this.pitch() > .6]);
+            this.sum = this.n = 0;
+        }
+        return true;
+    }
+    pitch() {
+        const x = Float32Array.from(this.last, (_, i) => this.last[(this.at + i) % 320]);
+        let best = 0;
+        for (let lag = 20; lag <= 100; lag++) {
+            let ab = 0, aa = 1e-9, bb = 1e-9;
+            for (let i = lag; i < 320; i++) { ab += x[i] * x[i - lag]; aa += x[i] * x[i]; bb += x[i - lag] * x[i - lag]; }
+            best = Math.max(best, ab / Math.sqrt(aa * bb));
+        }
+        return best;
+    }
+})`;
+
 async function openMicrophone() {
-    if (!recognition || microphone || paused || filterBroken) return;
+    if (!recognition || microphone || paused) return;
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-        if (paused || microphone) { stream.getTracks().forEach(t => t.stop()); return; }
-        microphone = stream;
-        if (playing && !filtered) restartListening();
-    } catch (e) { filterBroken = true; }
+        const input = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+        if (paused || microphone) { input.getTracks().forEach(t => t.stop()); return; }
+        microphone = input;
+        setupAudio();
+        const url = URL.createObjectURL(new Blob([METER], { type: 'text/javascript' }));
+        await audioContext.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        const meter = new AudioWorkletNode(audioContext, 'meter', { numberOfOutputs: 0 });
+        meter.port.onmessage = event => { if (microphone === input) level(...event.data); };
+        audioContext.createMediaStreamSource(input).connect(meter);
+    } catch (e) { console.warn('Mithören beim Sprechen geht nicht:', e.name); }
 }
 function closeMicrophone() {
     microphone?.getTracks().forEach(t => t.stop());
     microphone = null;
 }
 
+// Alle 20 Millisekunden: wie laut ist es am Mikrofon, ohne Jarvis' eigene Stimme
+function level(db, voiced) {
+    const now = performance.now();
+    const loud = db > loudness();
+    // Auch in der kurzen Pause zwischen zwei Sätzen. Die Ersatzstimme von Windows kann Chrome nicht herausfiltern
+    const talking = playing ? currentAudio : busy && answered && !asking;
+    loudFor = !talking ? 0 : loud ? Math.min(200, loudFor + 20) : Math.max(0, loudFor - 10);
+    const clear = db > loudness() + 3;
+    clearFor = !loudFor ? 0 : clear ? clearFor + 20 : clearFor;
+    if (playing && currentAudio) learned += 20;  // die ersten Sekunden kommt noch viel von ihm selbst durch
+    if (hold) {
+        if (loud) hold.last = now;
+        if (clear) hold.call += 20;
+        // Er ist jetzt leise: Was deutlich herausragt und eine Tonhöhe hat, ist jemand anderes
+        if (clear && voiced && now - hold.since > 300) hold.voice += 20;
+        const quiet = now - hold.last;
+        if (quiet > 450 && hold.call < 900 && ((learned > 10000 && hold.call >= 40) || hold.voice >= 40)) stopNow();
+        else if ((quiet > 1000 && now - hold.since > 1800) || now - hold.since > 8000) speakUp();
+    } else if (talking) {
+        echo += (Math.max(-70, db) - echo) * .01;
+        if (loudFor < 40) return;
+        hold = { since: now, last: now, call: clearFor, voice: 0 };
+        volume.gain.setTargetAtTime(.05, audioContext.currentTime, .02);
+    }
+}
+
+function speakUp() {
+    hold = null;
+    loudFor = clearFor = 0;
+    volume?.gain.setTargetAtTime(VOLUME, audioContext.currentTime, .08);
+}
+
+function stopNow() {
+    stoppedAt = Date.now();
+    clearDraft();
+    // Wartende Meldungen nur noch zeigen, sonst redet er nach dem „Stopp“ gleich weiter
+    for (const { text } of held.splice(0)) { replyNode = null; showReply(text); }
+    interrupt();
+}
+
 function startListening() {
     if (!recognition || listening || paused || micBlocked || ws.readyState !== WebSocket.OPEN) return;
-    const track = playing && !filterBroken && microphone?.getAudioTracks().find(t => t.readyState === 'live');
     try {
-        filtered = Boolean(track);
-        if (track) recognition.start(track);
-        else recognition.start();
+        recognition.start();
         listening = true;
     } catch (e) { /* läuft schon */ }
 }
@@ -572,11 +654,11 @@ function setMic(on) {
     else if (on) startListening();
 }
 $('orb').addEventListener('click', () => {
-    if (playing || busy) interrupt();
+    if (playing || busy) stopNow();
     else if (paused) setMic(true);
 });
 $('mic').addEventListener('click', () => setMic(paused));
-addEventListener('keydown', event => { if (event.key === 'Escape' && !$('panel').open && (playing || busy)) interrupt(); });
+addEventListener('keydown', event => { if (event.key === 'Escape' && !$('panel').open && (playing || busy)) stopNow(); });
 
 // ---------- Anzeige und Einstellungen ----------
 function showWeather({ city, weather }) {
