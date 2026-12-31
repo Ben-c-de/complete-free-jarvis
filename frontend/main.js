@@ -245,7 +245,8 @@ function request(message) {
     turn += 1;
     ws.send(JSON.stringify({ ...message, turn }));
     busy = true;
-    asking = false;
+    asking = answered = false;
+    spokenNow = '';
     replyNode = stepsNode = null;
     setState('thinking');
     return true;
@@ -343,11 +344,9 @@ async function playNext() {
         else resume();
         return;
     }
-    if (!playing) {
-        clearDraft();
-        restartListening();
-    }
-    playing = true;
+    const first = !playing;
+    playing = answered = true;  // vor dem Neustart, damit die Erkennung die gefilterte Aufnahme nimmt
+    if (first) { clearDraft(); restartListening(); }
     const own = ++speech;
     let done = false;
     const finish = () => {
@@ -396,7 +395,8 @@ function speakInBrowser(text, finish) {
 
 // ---------- Zuhören ----------
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const STOP = /\b(stopp?|warte|halt|moment|ruhe|sei still)\b/gi;
+const STOP = /\b(stopp?(?:en)?|warte|halt|moment|ruhe|sei still|hör auf|aufhören|abbrechen|schluss|das reicht)\b/g;
+const CANCEL = /\b(stopp?(?:en)?|hör auf|aufhören|abbrechen|vergiss es)\b/g;  // während er arbeitet
 // Endet der Satz so, kommt fast sicher noch etwas
 const OPEN_END = /(?:,|\b(?:und|oder|aber|also|dass|weil|wenn|ob|der|die|das|den|dem|ein|eine|einen|einem|einer|mit|für|von|zu|zum|zur|im|in|an|auf|über|bei|aus|nach|wie|als|sondern|damit|dann|noch|mein|meine|meinen|ich|er|sie|es|soll|kann|möchte|will|äh|ähm|hm|quasi|irgendwie|zum beispiel))$/i;
 // Kurze Handgriffe brauchen keine Bedenkzeit
@@ -417,6 +417,8 @@ let count = 0;
 let sentText = '';
 let sentAt = 0;
 let spokenNow = '';
+let answered = false;    // zur laufenden Frage kam schon eine Antwort, ab da ist alles Gehörte Echo oder Zwischenruf
+let stoppedAt = 0;
 
 const words = text => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
 
@@ -434,22 +436,25 @@ function patience(text, final) {
     return OPEN_END.test(text.trim()) ? base + 1200 : final ? base * .35 : base;
 }
 
+// Stoppwort öfter gehört, als er es selbst gesagt hat
+function calledOut(text, pattern) {
+    const often = source => (words(source).match(pattern) || []).length;
+    return often(text) > often(spokenNow);
+}
+
 function heard(text, final) {
-    // Er spricht gerade: nur ein deutliches Stoppwort unterbricht ihn, sein eigenes Echo nicht
-    if (playing) {
-        const own = words(spokenNow);
-        if ($('barge').checked && (text.match(STOP) || []).some(word => !own.includes(words(word)))) {
+    // Er spricht oder arbeitet: nur ein Stoppwort hält ihn an, sein eigenes Echo nicht
+    const speaking = playing || (busy && !asking && answered);
+    if (speaking || (busy && !asking && Date.now() - sentAt > MERGE)) {
+        if (calledOut(text, speaking ? STOP : CANCEL)) {
+            stoppedAt = Date.now();
             clearDraft();
             interrupt();
-            restartListening();
         }
         return;
     }
-    // Zwischenruf bei längerer Arbeit
-    if (busy && !asking && Date.now() - sentAt > MERGE) {
-        if (/^(?:jarvis,? )?(?:stopp?|abbrechen|halt|vergiss es)\b/i.test(text)) { clearDraft(); interrupt(); }
-        return;
-    }
+    // „Stopp, stopp!“: Der Nachklang ist keine neue Frage
+    if (Date.now() - stoppedAt < 3000 && !words(text).replace(STOP, '').trim()) { clearDraft(); restartListening(); return; }
     if (words(text) === words(draft)) {  // nur die Endfassung desselben Satzes: jetzt geht es schneller
         if (final && text !== sentText) { clearTimeout(settle); settle = setTimeout(finishSentence, patience(text, true)); }
         return;
@@ -496,6 +501,7 @@ if (SpeechRecognition) {
         setTimeout(startListening, 120);
     };
     recognition.onerror = event => {
+        if (filtered && !['no-speech', 'aborted'].includes(event.error)) { filterBroken = true; return; }
         if (event.error === 'not-allowed') {
             micBlocked = true;
             setState('idle', 'Mikrofon ist blockiert');
@@ -513,11 +519,32 @@ function resume() {
     setState('listening', asking ? 'Darf ich?' : STATUS.listening);
 }
 
+// Während er spricht, hört die Erkennung über eine Aufnahme zu, aus der Chrome seine Stimme
+// herausfiltert. Sonst geht ein „Stopp“ im Lautsprecher unter. Klappt das nicht, geht es wie immer weiter.
+let microphone = null;
+let filtered = false;
+let filterBroken = false;
+async function openMicrophone() {
+    if (!recognition || microphone || paused || filterBroken) return;
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (paused || microphone) { stream.getTracks().forEach(t => t.stop()); return; }
+        microphone = stream;
+        if (playing && !filtered) restartListening();
+    } catch (e) { filterBroken = true; }
+}
+function closeMicrophone() {
+    microphone?.getTracks().forEach(t => t.stop());
+    microphone = null;
+}
+
 function startListening() {
     if (!recognition || listening || paused || micBlocked || ws.readyState !== WebSocket.OPEN) return;
-    if (playing && !$('barge').checked) return;
+    const track = playing && !filterBroken && microphone?.getAudioTracks().find(t => t.readyState === 'live');
     try {
-        recognition.start();
+        filtered = Boolean(track);
+        if (track) recognition.start(track);
+        else recognition.start();
         listening = true;
     } catch (e) { /* läuft schon */ }
 }
@@ -539,7 +566,8 @@ function setMic(on) {
     paused = !on;
     $('mic').textContent = on ? 'Mikrofon ausschalten' : 'Mikrofon einschalten';
     $('mic').classList.toggle('off', !on);
-    if (!on) { stopListening(); clearDraft(); }
+    if (!on) { stopListening(); closeMicrophone(); clearDraft(); }
+    else openMicrophone();
     if (!busy && !playing) resume();
     else if (on) startListening();
 }
@@ -548,6 +576,7 @@ $('orb').addEventListener('click', () => {
     else if (paused) setMic(true);
 });
 $('mic').addEventListener('click', () => setMic(paused));
+addEventListener('keydown', event => { if (event.key === 'Escape' && !$('panel').open && (playing || busy)) interrupt(); });
 
 // ---------- Anzeige und Einstellungen ----------
 function showWeather({ city, weather }) {
@@ -580,10 +609,9 @@ $('voice').addEventListener('change', event => { if (playing || busy) interrupt(
 $('brain').addEventListener('change', event => { if (playing || busy) interrupt(); request({ brain: event.target.value }); });
 $('patience').value = localStorage.getItem('patience') || 'normal';
 $('patience').addEventListener('change', event => localStorage.setItem('patience', event.target.value));
-$('barge').checked = localStorage.getItem('barge') !== '0';
-$('barge').addEventListener('change', event => localStorage.setItem('barge', event.target.checked ? '1' : '0'));
 $('open-panel').addEventListener('click', () => $('panel').showModal());
 $('close-panel').addEventListener('click', () => $('panel').close());
 $('panel').addEventListener('click', event => { if (event.target === $('panel')) $('panel').close(); });
 
+openMicrophone();
 connect();
