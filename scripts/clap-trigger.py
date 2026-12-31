@@ -25,6 +25,7 @@ THRESHOLD = 0.15       # Lautstaerke: kleiner = empfindlicher
 MIN_GAP = 0.1          # Mindestabstand zwischen den Klatschern in Sekunden
 MAX_GAP = 1.2          # Hoechstabstand
 COOLDOWN = 15.0        # Pause nach dem Start, bis Jarvis offen ist
+RETRY = 5.0            # Pause, wenn das Mikrofon fehlt (z. B. direkt nach dem Windows-Start)
 
 
 class ClapDetector:
@@ -47,10 +48,8 @@ class ClapDetector:
         return False
 
 
-def main():
-    import sounddevice as sd
-
-    detector = ClapDetector()
+def listen(sd, detector):
+    """Hoeren, bis das Mikrofon ausfaellt."""
     print("Ich warte auf zweimal Klatschen. Fenster offen lassen (minimieren ist ok).", flush=True)
     with sd.InputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK_SIZE, channels=1, dtype="float32") as mic:
         while True:
@@ -62,6 +61,20 @@ def main():
             else:
                 print("Geklatscht! Jarvis startet.", flush=True)
                 subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-File", SCRIPT_PATH])
+
+
+def main():
+    import sounddevice as sd
+
+    detector = ClapDetector()
+    while True:
+        try:
+            listen(sd, detector)
+        except (sd.PortAudioError, ValueError) as e:
+            print(f"Kein Mikrofon bereit, ich versuche es weiter: {e}", flush=True)
+            time.sleep(RETRY)
+            sd._terminate()  # sonst bleibt die alte Geraeteliste gemerkt
+            sd._initialize()
 
 
 if __name__ == "__main__":
