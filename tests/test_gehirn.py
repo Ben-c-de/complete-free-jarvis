@@ -286,6 +286,21 @@ def test_keys_and_windows():
     assert not s.allowed({"title": "Jarvis", "program": "chrome.exe"})
 
 
+def test_store_apps_are_approved_one_by_one(desk, monkeypatch):
+    """Rechner und Einstellungen teilen sich in Windows denselben Rahmen, die Freigabe darf das nicht."""
+    s = werkzeuge.steuerung
+    apps = [{"id": 1, "title": "Rechner", "program": "calculatorapp.exe"}, {"id": 2, "title": "Einstellungen", "program": "systemsettings.exe"},
+            {"id": 3, "title": "Unbekannt", "program": s.HOST}]
+    monkeypatch.setattr(s, "windows", lambda: apps)
+    monkeypatch.setattr(s, "identify", lambda w: w)
+    async def go():
+        app = App(["ja", "nein"])
+        return app, [str(await werkzeuge.call(app, "app_ansehen", {"app_name": n, "vorhaben": "x"})) for n in ("Rechner", "Rechner", "Einstellungen", "Unbekannt")]
+    app, results = asyncio.run(go())
+    assert app.controlled == {"calculatorapp.exe"} and len(app.cards) == 2  # einmal je App gefragt
+    assert "Nicht erlaubt" in results[2] and "Sicherheitsgruenden" in results[3]
+
+
 def test_desktop_shortcuts_are_apps(monkeypatch, tmp_path):
     (tmp_path / "Desktop" / "Fortnite.url").write_text("x"); (tmp_path / "Desktop" / "Word.lnk").write_text("x")
     def broken(*a, **k): raise OSError("kein PowerShell")
