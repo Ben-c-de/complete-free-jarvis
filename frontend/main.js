@@ -24,10 +24,8 @@ const stream = $('stream');
 let replyNode = null;
 
 function add(node) {
-    const start = stream.querySelector('.start');
-    if (node.className === 'said') start?.remove();  // Startansicht bleibt bis zur ersten Frage stehen
-    if (start?.isConnected) start.before(node);
-    else stream.append(node);
+    document.body.classList.add('talk');  // ab jetzt gehört der Platz dem Gespräch
+    stream.append(node);
     while (stream.children.length > 120) stream.firstElementChild.remove();
     follow();
     return node;
@@ -36,29 +34,38 @@ function add(node) {
 function follow() {
     stream.scrollTop = stream.scrollHeight;
 }
+new ResizeObserver(follow).observe(stream);
 
-// Startansicht: kein Befehlskatalog, sondern eine offene Einladung und die letzten Arbeiten
+// Startansicht: Beispiele füllen nur das Eingabefeld, abgeschickt wird selbst
+const IDEAS = {
+    'E-Mail schreiben': 'Schreib eine E-Mail an ',
+    'Präsentation erstellen': 'Erstelle eine PowerPoint-Präsentation über ',
+    'Dokument schreiben': 'Schreib ein Word-Dokument über ',
+    'App bedienen': 'Öffne die App ',
+    'Termin eintragen': 'Trag einen Termin ein: ',
+    'Datei finden': 'Such die Datei ',
+};
+$('ideas').append(...Object.entries(IDEAS).map(([label, start]) => {
+    const button = el('button', '', label);
+    button.type = 'button';
+    button.onclick = () => { $('input').value = start; $('input').focus(); };
+    return button;
+}));
+
 function showStart({ claude, recent }) {
-    stream.querySelector('.start')?.remove();
-    if (stream.querySelector('.said')) return;
-    const box = el('div', 'start');
-    if (claude) {
-        box.append(el('h1', '', 'Sag einfach, was du brauchst.'),
-            el('p', '', 'Frag, was du willst, denk laut nach oder gib mir eine ganze Aufgabe. Red so lange, wie du willst, ich warte, bis du fertig bist.'));
-    } else {
-        box.append(el('h1', '', 'Mir fehlt noch ein richtiges Gehirn.'),
-            el('p', '', 'Gerade antwortet das kleine Gratis-Modell. Das versteht einfache Befehle, denkt aber nicht wirklich mit. Schließ Jarvis und starte im Jarvis-Ordner die Datei 6_claude_verbinden, dann denkt Claude für mich.'));
-    }
+    $('hint').textContent = claude ? 'Sag es einfach oder tipp auf ein Beispiel und schreib weiter.'
+        : 'Gerade antwortet nur das kleine Gratis-Modell. Schließ Jarvis und starte im Jarvis-Ordner die Datei 6_claude_verbinden, dann denkt Claude für mich.';
+    $('recent').replaceChildren();
     if (recent?.length) {
-        box.append(el('h3', '', 'Zuletzt erstellt'));
-        for (const { id, name } of recent) {
+        $('recent').append('Zuletzt erstellt:');
+        for (const { id, name } of recent.slice(0, 2)) {
             const button = el('button', '', name);
             button.type = 'button';
+            button.title = name;
             button.onclick = () => press(id);
-            box.append(button);
+            $('recent').append(button);
         }
     }
-    stream.append(box);
 }
 
 // ---------- Formatierter Text ----------
@@ -143,14 +150,22 @@ function showStep(text) {
 
 const press = id => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ button: id }));
 
+let greeted = false;
 function showReply(text) {
+    if (!document.body.classList.contains('talk')) {  // Begrüßung groß in der Mitte
+        $('greeting').textContent = greeted ? `${$('greeting').textContent} ${text}` : text;
+        greeted = true;
+        return;
+    }
     if (!replyNode?.isConnected) replyNode = add(el('p', 'reply', text));
     else replyNode.textContent += ` ${text}`;
     follow();
 }
 
 function showCard(card) {
-    const box = el('div', card.code ? 'card approve' : 'card');
+    const file = /^(pptx|docx|xlsx|pdf|html|txt|md|csv|ics|json|svg|py|css|srt)$/.test(card.kind || '');
+    const box = el('div', `card${card.approve ? ' approve' : ''}${file ? ' file' : card.kind === 'mail' ? ' mail' : ''}`);
+    if (file) box.append(el('span', `sheet ${card.kind}`, card.kind.toUpperCase()));
     if (card.title) box.append(el('h3', '', card.title));
     if (card.lines?.length) {
         const list = el('ul');
@@ -519,12 +534,20 @@ function restartListening() {
     else startListening();
 }
 
+// Der Reaktor unterbricht oder schaltet ein, aus geht das Mikrofon nur über seinen eigenen Knopf
+function setMic(on) {
+    paused = !on;
+    $('mic').textContent = on ? 'Mikrofon ausschalten' : 'Mikrofon einschalten';
+    $('mic').classList.toggle('off', !on);
+    if (!on) { stopListening(); clearDraft(); }
+    if (!busy && !playing) resume();
+    else if (on) startListening();
+}
 $('orb').addEventListener('click', () => {
-    if (playing || busy) { interrupt(); return; }
-    paused = !paused;
-    if (paused) { stopListening(); clearDraft(); }
-    resume();
+    if (playing || busy) interrupt();
+    else if (paused) setMic(true);
 });
+$('mic').addEventListener('click', () => setMic(paused));
 
 // ---------- Anzeige und Einstellungen ----------
 function showWeather({ city, weather }) {

@@ -3,36 +3,42 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0b1a38">
+    <meta name="theme-color" content="#2b0a12">
     <title>Jarvis</title>
     <link rel="icon" href="/static/jarvis.ico">
     <link rel="stylesheet" href="/static/style.css?v={version}">
 </head>
 <body>
-    <section class="presence" aria-label="Jarvis">
-        <div class="place">
-            <time id="clock"></time>
-            <p id="weather"></p>
-        </div>
-        <button id="orb" type="button" aria-label="Unterbrechen oder Mikrofon an und aus">
+    <header>
+        <time id="clock"></time>
+        <p id="weather"></p>
+        <button type="button" id="open-panel">Einstellungen</button>
+    </header>
+
+    <main>
+        <div id="stream" aria-live="polite"></div>
+        <button id="orb" type="button" aria-label="Jarvis unterbrechen oder Mikrofon einschalten">
             <canvas id="canvas"></canvas>
         </button>
+        <section id="start" aria-label="Start">
+            <h1 id="greeting">Jarvis startet</h1>
+            <p id="hint"></p>
+            <div id="ideas"></div>
+            <div id="recent"></div>
+        </section>
+    </main>
+
+    <footer>
         <div class="state">
             <p id="status" role="status">Verbinde</p>
             <p id="heard"></p>
+            <button type="button" id="mic">Mikrofon ausschalten</button>
         </div>
-    </section>
-
-    <section class="work" aria-label="Gespräch">
-        <div class="bar">
-            <button type="button" id="open-panel">Einstellungen</button>
-        </div>
-        <div id="stream" aria-live="polite"></div>
         <form id="composer">
-            <input id="input" type="text" autocomplete="off" placeholder="Oder schreib hier" aria-label="Nachricht an Jarvis">
+            <input id="input" type="text" autocomplete="off" placeholder="Schreib Jarvis eine Aufgabe" aria-label="Nachricht an Jarvis">
             <button type="submit">Senden</button>
         </form>
-    </section>
+    </footer>
 
     <dialog id="panel" aria-labelledby="panel-title">
         <div class="panel-head">

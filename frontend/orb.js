@@ -1,44 +1,65 @@
-// Energiekugel: eine kleine Grafik auf der Grafikkarte, sparsam gerechnet
+// Reaktor: eine kleine Grafik auf der Grafikkarte, sparsam gerechnet
 const Orb = (() => {
     const canvas = document.getElementById('canvas');
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
-    // state: wie stark, wie schnell, wie warm (0 = Eis, 1 = Glut)
+    // state: wie stark, wie schnell, wie warm (0 = Reaktorlicht, 1 = Gold)
     const LOOK = {
         connecting: [.12, .15, 0], idle: [.12, .12, 0], listening: [.42, .45, 0], thinking: [.55, 1.5, 1], speaking: [.75, .8, 0],
     };
     let look = [...LOOK.connecting], state = 'connecting', level = () => 0, loud = 0, clock = 0, before = 0;
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
 
-    const FRAGMENT = `precision mediump float;
+    const FRAGMENT = `precision highp float;
     uniform vec2 size; uniform float time, power, warm, loud;
-    float wave(vec3 p) {
-        p += .55 * sin(p.yzx * 1.7 + time * .7);
-        p += .35 * sin(p.zxy * 2.9 - time * .5);
-        return .5 + .5 * sin(p.x * 2.1 + p.y * 1.6 + p.z * 2.4 + time * .4);
+    const float TURN = 6.2831853;
+    // weicher Ring: Mitte, halbe Breite, Kantenschaerfe
+    float ring(float r, float at, float wide, float soft) { return smoothstep(wide + soft, wide, abs(r - at)); }
+    // Teilstuecke auf dem Kreis: Anzahl und Anteil, der gefuellt ist
+    float parts(float angle, float count, float fill, float soft) {
+        float x = abs(fract(angle / TURN * count) - .5) * 2.;
+        return smoothstep(fill + soft, fill, x);
     }
     void main() {
         vec2 uv = (gl_FragCoord.xy * 2. - size) / size.y;
-        float angle = atan(uv.y, uv.x), r = length(uv);
-        float radius = .62 + loud * .09 + (.012 + loud * .05) * sin(angle * 5. + time * 2.) * sin(angle * 3. - time * 1.3);
-        vec3 deep = mix(vec3(.05, .20, .62), vec3(.50, .16, .20), warm);
-        vec3 mid  = mix(vec3(.16, .60, 1.), vec3(1., .50, .24), warm);
-        vec3 hot  = mix(vec3(.84, .98, 1.), vec3(1., .93, .76), warm);
-        float d = r / radius;
-        vec3 color = vec3(0.); float alpha = 0.;
-        if (d < 1.) {
-            float z = sqrt(1. - d * d);
-            vec3 n = vec3(uv / radius, z);
-            float a = wave(n * 1.5), b = wave(n * 2.6 + a * 1.6);
-            float vein = pow(1. - abs(b - .5) * 2., 5.);
-            color = mix(deep * .55, mid, a * (.35 + power * .5));
-            color += hot * vein * (.22 + power * .75 + loud * .6);
-            color += mid * pow(1. - z, 2.6) * (.9 + power);
-            color += hot * pow(max(dot(n, normalize(vec3(-.45, .65, .7))), 0.), 22.) * .3;
-            alpha = smoothstep(1., .975, d);
-        }
-        float halo = exp(-max(r - radius, 0.) * 6.5) * (.16 + power * .3 + loud * .35) * smoothstep(1., .72, r);
-        vec3 light = mid * halo * (1. - alpha);
-        gl_FragColor = vec4(color * alpha + light, max(alpha, halo * (1. - alpha) * .5));
+        float r = length(uv), angle = atan(uv.y, uv.x), px = 2.5 / size.y;
+        vec3 light = mix(vec3(.55, .93, 1.), vec3(1., .74, .30), warm);
+        vec3 hot = mix(vec3(.93, 1., 1.), vec3(1., .96, .84), warm);
+        vec3 metal = vec3(.95, .70, .30);
+        vec3 color = vec3(0.); float solid = 0.;
+
+        // dunkles Gehaeuse
+        float body = smoothstep(.80, .80 - px * 2., r);
+        color = mix(color, vec3(.085, .02, .035) + .05 * (1. - r), body); solid = body;
+
+        // Kern: pulsiert mit der Stimme
+        float core = .17 + loud * .07 + .008 * sin(time * 2.);
+        float glow = exp(-max(r - core, 0.) * (8.5 - loud * 3.)) * (.35 + power * .75 + loud * .6);
+        color += light * glow * body;
+        color = mix(color, hot, smoothstep(core, core - .06, r) * (.45 + power * .55));
+        color += light * ring(r, .27 + loud * .05, .006, px * 2.) * (.5 + power);
+
+        // zehn Spulen, die reihum aufleuchten
+        float coil = ring(r, .47, .075, px * 2.) * parts(angle + time * .06, 10., .74, .05);
+        float chase = .5 + .5 * cos(angle - time * 1.6);
+        color = mix(color, metal * (.30 + .16 * cos(r * 90.)), coil);
+        color += light * coil * (.10 + power * (.30 + .75 * pow(chase, 3.)) + loud * .5);
+        color += light * ring(r, .47, .012, .05) * (.10 + power * .25);
+        color = mix(color, metal * .75, ring(r, .585, .008, px * 2.));
+
+        // Skala: Striche schlagen mit der Lautstaerke aus
+        float id = floor(angle / TURN * 72.);
+        float beat = .5 + .5 * sin(id * 2.4 + time * 5.) * sin(id * .7 - time * 3.);
+        float reach = .022 + (loud * .10 + power * .014) * beat;
+        float tick = parts(angle, 72., .30, .16) * step(.645, r) * smoothstep(.645 + reach + px, .645 + reach, r);
+        color += light * tick * (.35 + power * .8);
+
+        // aeusserer Goldrand mit laufender Marke
+        float rim = ring(r, .785, .012, px * 2.);
+        color = mix(color, metal * (.62 + .38 * cos(angle * 2. - .9)), rim);
+        color += light * ring(r, .785, .010, .02) * pow(max(0., cos((angle + time * .9) * .5)), 40.) * power * 1.6;
+
+        float halo = exp(-max(r - .80, 0.) * 13.) * (.10 + power * .22 + loud * .35) * smoothstep(1., .84, r) * (1. - body);
+        gl_FragColor = vec4(color * solid + light * halo, max(solid, halo * .5));
     }`;
 
     let uniforms;
@@ -58,8 +79,8 @@ const Orb = (() => {
             uniforms = Object.fromEntries(['size', 'time', 'power', 'warm', 'loud'].map(n => [n, gl.getUniformLocation(program, n)]));
         } else console.error(gl.getProgramInfoLog(program));
     }
-    if (!uniforms) {  // keine Grafikbeschleunigung: ruhige Ersatzkugel
-        canvas.style.cssText = 'border-radius:50%;scale:.62;background:radial-gradient(circle at 35% 30%,#d6f8ff,#2a9aff 45%,#0d338f)';
+    if (!uniforms) {  // keine Grafikbeschleunigung: ruhiger Ersatz
+        canvas.style.cssText = 'border-radius:50%;scale:.78;background:radial-gradient(circle,#effeff 12%,#6fdcf0 24%,#1c050b 52%,#1c050b 90%,#f4b94a 92%)';
     }
 
     function frame(now) {
@@ -73,7 +94,7 @@ const Orb = (() => {
         look = look.map((v, i) => v + (goal[i] - v) * Math.min(1, step * 5));
         loud += (level() - loud) * Math.min(1, step * 14);
         clock += step * look[1] * 2;
-        const pixels = Math.min(460, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 1.5)));
+        const pixels = Math.min(620, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2)));
         if (!pixels) return;
         if (canvas.width !== pixels) { canvas.width = canvas.height = pixels; gl.viewport(0, 0, pixels, pixels); }
         gl.uniform2f(uniforms.size, pixels, pixels);
