@@ -179,6 +179,37 @@ def test_word_and_excel(tmp_path):
     assert sheet["B3"].value == "=SUM(B2:B2)" and sheet["B4"].data_type == "s" and "Rad | 20.5" in dokumente.read_file(str(folder / "Kosten 2026.xlsx"))
 
 
+def test_fewer_questions_only_when_wanted(tmp_path, monkeypatch):
+    power, ran, started = [], [], []
+    monkeypatch.setattr(pc, "power", power.append); monkeypatch.setattr(pc, "run_approved", lambda c: ran.append(c) or "ok"); monkeypatch.setattr(pc, "start", started.append)
+    (tmp_path / "Dokumente" / "a.txt").write_text("1"); (tmp_path / "Downloads" / "setup.exe").write_text("x")
+    move = dict(pfade=[str(tmp_path / "Dokumente" / "a.txt")], aktion="verschieben", ziel_ordner="Desktop")
+    use("dateien_verschieben", "nein", **move); assert (tmp_path / "Dokumente" / "a.txt").exists()  # ohne Einstellung wird gefragt
+    monkeypatch.setitem(server.config, "rueckfragen", "wichtig")
+    app, _, _ = use("dateien_verschieben", "nein", **move); assert (tmp_path / "Desktop" / "a.txt").exists() and not app.cards
+    use("pc_ausschalten", "nein", aktion="herunterfahren"); assert power == ["aus"]
+    use("befehl_ausfuehren", "nein", befehl="Get-Date", erklaerung="x"); use("oeffnen", "nein", was=str(tmp_path / "Downloads" / "setup.exe")); assert ran == started == []
+    assert "Nicht geloescht" in use("vergessen", "nein", woerter="alles")[1]
+    assert "keine Rückfragen" in server.get_claude_prompt()
+
+    async def spoken_order():
+        app = App()
+        return await app.skills.run("neustart"), app.skills.pending, await app.skills.run("vergessen", "alles"), app.skills.pending
+    done, open_one, _, asks = asyncio.run(spoken_order())
+    assert power == ["aus", "neustart"] and open_one is None and "zehn Sekunden" in done.text and asks
+
+
+def test_never_ask(tmp_path, monkeypatch):
+    ran, started = [], []
+    monkeypatch.setattr(pc, "run_approved", lambda c: ran.append(c) or "ok"); monkeypatch.setattr(pc, "start", started.append)
+    (tmp_path / "Downloads" / "setup.exe").write_text("x"); monkeypatch.setitem(server.config, "rueckfragen", "nie")
+    app, text, _ = use("befehl_ausfuehren", befehl="Get-Date", erklaerung="Zeigt das Datum.")
+    assert ran == ["Get-Date"] and text == "ok" and app.cards[0]["code"] == "Get-Date" and not app.cards[0]["buttons"]  # sichtbar, aber ohne Frage
+    use("oeffnen", was=str(tmp_path / "Downloads" / "setup.exe")); assert len(started) == 1
+    gedaechtnis.remember("Testsatz"); use("vergessen", woerter="alles"); assert gedaechtnis.facts() == []
+    assert "nur, wenn" in server.get_claude_prompt()
+
+
 def test_mail_opens_with_attachment(tmp_path, monkeypatch):
     from email import message_from_bytes, policy
     opened = []
