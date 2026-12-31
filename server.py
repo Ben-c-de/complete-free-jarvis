@@ -18,7 +18,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import befehle
@@ -461,7 +461,10 @@ async def tools_for_claude(request: Request):
     if not isinstance(message, dict):
         return Response(status_code=400)
     result = await werkzeuge.answer(jarvis, message)
-    return JSONResponse(result) if result else Response(status_code=202)
+    # In Stuecken senden, also ohne content-length: Virenscanner wie Norton schreiben lokale Antworten mit
+    # content-length kaputt um, dann verwirft Claude die Verbindung und hat nur noch die Websuche.
+    parts = [json.dumps(result, ensure_ascii=False).encode()] if result else []
+    return StreamingResponse(iter(parts), 200 if result else 202, media_type="application/json")
 
 
 async def handle(data: dict, turn: int):
