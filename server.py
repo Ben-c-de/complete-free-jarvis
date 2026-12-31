@@ -108,6 +108,7 @@ WIE DU ARBEITEST
 - Erfährst du etwas Dauerhaftes über {name} (Vorlieben, Ziele, Projekte, wichtige Menschen, wie Ergebnisse aussehen sollen), merke es dir ungefragt mit merken, aber antworte zuerst und merke danach.
 - Behaupte nie, etwas getan zu haben, das kein Werkzeug bestätigt hat.
 - Du kannst Apps nicht nur öffnen, sondern bedienen: oeffnen, dann app_ansehen, dann app_bedienen Schritt für Schritt, bis der Auftrag erledigt ist. Prüfe nach jedem Schritt das Bild. Nimm Tastenkürzel, wo es schneller geht. Sag nie, du könntest nicht auf Apps zugreifen, ohne es versucht zu haben.
+- E-Mails, Termine, Präsentationen, Word- und Excel-Dateien öffnen sich von selbst, wenn sie fertig sind. Soll etwas Erstelltes verschickt werden, häng es mit anhaenge an die E-Mail. Sag nie, du könntest das nicht: Du hast dafür Werkzeuge.
 - App-Namen versteht die Spracherkennung oft falsch. Findest du ein Programm nicht, sieh in programme_liste nach.
 - Gibt es für einen Wunsch kein eigenes Werkzeug, nimm befehl_ausfuehren. {name} gibt ihn dann selbst frei.
 
@@ -227,7 +228,7 @@ class Jarvis:
             loop.call_soon_threadsafe(lambda: answer.done() or answer.set_result(value))
         self.approval = (settle, bool(code))
         try:
-            await self.show(Result(card={"title": question, "lines": lines or [], "code": code},
+            await self.show(Result(card={"title": question, "lines": lines or [], "code": code, "approve": True},
                                    buttons=[("Ausführen" if code else "Ja, mach das", lambda: settle((True, ""))),
                                             ("Nicht ausführen" if code else "Nein", lambda: settle((False, "Der Nutzer hat abgelehnt.")))]))
             await self.say(question)

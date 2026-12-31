@@ -45,6 +45,40 @@ def mail_links(to: str, subject: str, text: str) -> tuple[str, str]:
     return program, gmail
 
 
+def write_mail(to: str, subject: str, text: str, files: list, path: str):
+    """Entwurf mit Anhaengen als Datei. X-Unsent sagt Outlook: neue Nachricht, noch nicht verschickt."""
+    import mimetypes
+    from email.message import EmailMessage
+    from email.policy import SMTP
+
+    mail = EmailMessage(policy=SMTP)
+    mail["X-Unsent"], mail["Subject"] = "1", re.sub(r"\s+", " ", subject)
+    if to:
+        mail["To"] = to
+    mail.set_content(text)
+    for file in files:
+        main, _, sub = (mimetypes.guess_type(file)[0] or "application/octet-stream").partition("/")
+        with open(file, "rb") as f:
+            mail.add_attachment(f.read(), maintype=main, subtype=sub, filename=os.path.basename(file))
+    with open(path, "wb") as f:
+        f.write(mail.as_bytes())
+
+
+def write_event(title: str, start: float, minutes: int, place: str, note: str, path: str):
+    """Termin als Kalenderdatei. Eingetragen wird er erst, wenn der Nutzer ihn speichert."""
+    import time
+
+    def clean(text):
+        return re.sub(r"([\\;,])", r"\\\1", str(text or "")).replace("\r", "").replace("\n", "\\n")
+    stamp = lambda t: time.strftime("%Y%m%dT%H%M%S", time.localtime(t))
+    utc = lambda t: time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(t))
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Jarvis//DE", "METHOD:PUBLISH", "BEGIN:VEVENT", f"UID:{stamp(start)}-{int(time.time())}@jarvis",
+             f"DTSTAMP:{utc(time.time())}", f"DTSTART:{utc(start)}", f"DTEND:{utc(start + minutes * 60)}", f"SUMMARY:{clean(title)}",
+             f"LOCATION:{clean(place)}", f"DESCRIPTION:{clean(note)}", "END:VEVENT", "END:VCALENDAR", ""]
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("\r\n".join(lines))
+
+
 # ---------- PowerPoint aus dem kleinen Modell ----------
 def simple_deck(data: dict) -> dict:
     """Schlichte Gliederung (kleines lokales Modell) in das Format von folien.py bringen."""

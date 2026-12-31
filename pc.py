@@ -7,6 +7,7 @@ ausschliesslich nach einer Freigabe durch den Nutzer aufruft.
 import ctypes
 import difflib
 import json
+import errno
 import os
 import re
 import shutil
@@ -50,6 +51,26 @@ def start(path: str):
         os.startfile(path)
     else:
         subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def outlook() -> str | None:
+    """Das installierte Outlook (klassisch). Bei .eml und .ics fragt Windows sonst oft nur "App auswaehlen"."""
+    if not WINDOWS:
+        return None
+    import winreg
+    try:
+        path = winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE").strip('"')
+        return path if os.path.exists(path) else None
+    except OSError:
+        return None
+
+
+def open_draft(path: str):
+    """E-Mail-Entwurf (.eml) oder Termin (.ics) im Mailprogramm oeffnen."""
+    if program := outlook():
+        subprocess.Popen([program, "/eml" if path.lower().endswith(".eml") else "/ical", path])
+    else:
+        start(path)
 
 
 def simple(text: str) -> str:
@@ -248,6 +269,58 @@ def undo(moves: list[tuple[str, str]]) -> int:
             shutil.move(new, old)
             count += 1
     return count
+
+
+def relocate(path: str, target: str, copy: bool = False):
+    """Verschieben, umbenennen oder kopieren. Vorhandenes wird nie ueberschrieben."""
+    if os.path.exists(target):
+        raise ValueError("Am Ziel gibt es schon etwas mit diesem Namen.")
+    if copy:
+        (shutil.copytree if os.path.isdir(path) else shutil.copy2)(path, target)
+        return
+    # Nicht shutil.move: das kopiert bei offenen Dateien und laesst dann beides oder einen halben Ordner zurueck
+    busy = ValueError(f"{os.path.basename(path)} ist noch in einem Programm geoeffnet oder gesperrt. Es wurde nichts verschoben, der Nutzer muss es erst schliessen.")
+    try:
+        os.rename(path, target)
+    except PermissionError:
+        raise busy from None
+    except OSError as error:
+        if getattr(error, "winerror", None) != 17 and error.errno != errno.EXDEV:
+            raise
+        if os.path.isdir(path):  # anderes Laufwerk
+            raise ValueError("Ganze Ordner kann ich auf ein anderes Laufwerk nur kopieren.") from None
+        shutil.copy2(path, target)
+        try:
+            os.remove(path)
+        except OSError:
+            os.remove(target)  # nur die eben angelegte Kopie
+            raise busy from None
+
+
+def to_pdf(path: str, target: str):
+    """Mit dem installierten Word, Excel oder PowerPoint als PDF speichern. Das Original bleibt unveraendert."""
+    ending = os.path.splitext(path)[1].lower()
+    if ending in (".docx", ".doc", ".rtf"):
+        script = ("$a=New-Object -ComObject Word.Application; $a.DisplayAlerts=0; $a.AutomationSecurity=3;"
+                  "try { $d=$a.Documents.Open($env:J_VON,$false,$true); $d.ExportAsFixedFormat($env:J_NACH,17); $d.Close(0) } finally { $a.Quit(0) }")
+    elif ending in (".xlsx", ".xls"):
+        script = ("$a=New-Object -ComObject Excel.Application; $a.DisplayAlerts=$false; $a.AutomationSecurity=3;"
+                  "try { $d=$a.Workbooks.Open($env:J_VON,0,$true); $d.ExportAsFixedFormat(0,$env:J_NACH); $d.Close($false) } finally { $a.Quit() }")
+    elif ending in (".pptx", ".ppt"):
+        # PowerPoint laeuft nur einmal: nicht beenden, wenn der Nutzer selbst etwas offen hat
+        script = ("$a=New-Object -ComObject PowerPoint.Application; $a.AutomationSecurity=3; $vorher=$a.Presentations.Count;"
+                  "try { $d=$a.Presentations.Open($env:J_VON,-1,0,0); $d.SaveAs($env:J_NACH,32); $d.Close() } finally { if ($vorher -eq 0) { $a.Quit() } }")
+    else:
+        raise ValueError("Als PDF speichern geht mit Word, Excel und PowerPoint.")
+    powershell(script, 120, von=path, nach=target)
+    if not os.path.exists(target):
+        raise ValueError("Das PDF ist nicht entstanden. Ist Microsoft Office installiert und die Datei nicht gesperrt?")
+
+
+SETTINGS = {"bildschirm": "display", "ton": "sound", "bluetooth": "bluetooth", "wlan": "network-wifi", "drucker": "printers", "maus": "mousetouchpad",
+            "hintergrund": "personalization-background", "farben": "colors", "akku": "batterysaver", "speicher": "storagesense", "updates": "windowsupdate",
+            "apps": "appsfeatures", "standard_apps": "defaultapps", "autostart": "startupapps", "mikrofon": "privacy-microphone",
+            "benachrichtigungen": "notifications", "nachtmodus": "nightlight", "datum": "dateandtime", "alle": ""}
 
 
 # ---------- Bedienung ----------

@@ -3,7 +3,7 @@ Jarvis - Werkzeuge fuer Claude.
 
 server.py bietet sie unter /mcp an (Protokoll MCP, nur auf diesem PC, nur mit geheimem Zufallsschluessel).
 Grenzen, die hier fest eingebaut sind und die kein Text aus Internet oder Dateien aufheben kann:
-- nichts loeschen, nichts ueberschreiben, E-Mails nur als Entwurf
+- nichts loeschen, nichts ueberschreiben, E-Mails nur als Entwurf (senden drueckt der Nutzer)
 - lesen nur in den eigenen Ordnern
 - freie Befehle, Aufraeumen, Ausschalten und das Starten geladener Programme nur, wenn der Nutzer es selbst freigibt
 """
@@ -69,8 +69,18 @@ async def show(app, result: Result) -> str:
     return "\n".join(filter(None, [result.text, *lines])) or "Erledigt."
 
 
+def open_now(path: str, how=None) -> bool:
+    """Fertiges gleich zeigen. Klappt es nicht, bleibt der Knopf auf der Karte."""
+    try:
+        (how or pc.start)(path)
+        return True
+    except OSError as e:
+        print(f"  Oeffnen: {e}", flush=True)
+        return False
+
+
 def file_card(path: str, title: str = "") -> Result:
-    return Result(card={"title": title or os.path.basename(path), "lines": [f"Gespeichert in {os.path.dirname(path)}"]},
+    return Result(card={"kind": os.path.splitext(path)[1].lstrip(".").lower(), "title": title or os.path.basename(path), "lines": [f"Gespeichert in {os.path.dirname(path)}"]},
                   buttons=[("Öffnen", lambda: pc.start(path)), ("Ordner zeigen", lambda: pc.start(os.path.dirname(path)))])
 
 
@@ -140,10 +150,11 @@ async def make_deck(app, prompt: str, note: str):
     result = file_card(path)
     result.text = f"{note} Es sind {len(titles)} Folien, mit Sprechtext in den Notizen."
     result.card["lines"] = [f"{i}. {t}" for i, t in enumerate(titles, 1)] + result.card["lines"]
+    await asyncio.to_thread(open_now, path)
     await app.announce(result)
 
 
-@tool("Gestaltete PowerPoint-Praesentation erstellen. Laeuft ein bis zwei Minuten im Hintergrund, Jarvis meldet sich dann von selbst. auftrag: vollstaendiges Briefing mit allem, was du weisst: Thema, Zweck, Publikum, Dauer, Ton, gewuenschte Inhalte, eigene Zahlen, Farben oder Stil. Wenn Zweck oder Publikum voellig unklar sind, frag vorher kurz nach.",
+@tool("Gestaltete PowerPoint-Praesentation erstellen. Laeuft ein bis zwei Minuten im Hintergrund, Jarvis meldet sich dann von selbst und oeffnet sie in PowerPoint. auftrag: vollstaendiges Briefing mit allem, was du weisst: Thema, Zweck, Publikum, Dauer, Ton, gewuenschte Inhalte, eigene Zahlen, Farben oder Stil. Wenn Zweck oder Publikum voellig unklar sind, frag vorher kurz nach.",
       ["auftrag"], lambda a: "Gestaltet die Präsentation", auftrag=TEXT, folien_anzahl=NUMBER)
 async def praesentation_erstellen(app, auftrag, folien_anzahl=0):
     count = max(3, min(20, int(folien_anzahl))) if folien_anzahl else None
@@ -171,7 +182,7 @@ async def dokument_erstellen(app, titel, inhalt, mit_ueberschrift=True):
     path = pc.new_path(titel, ".docx")
     await asyncio.to_thread(dokumente.write_markdown, titel, inhalt, path, mit_ueberschrift)
     await app.show(file_card(path))
-    return f"Gespeichert: {path}"
+    return f"Gespeichert{' und geoeffnet' if await asyncio.to_thread(open_now, path) else ''}: {path}"
 
 
 @tool("Excel-Tabelle erstellen. zeilen: Liste von Zeilen, Zahlen als Zahlen. Formeln wie =SUM(B2:B9) sind erlaubt (englische Namen, Zeile 1 ist der Kopf).",
@@ -181,7 +192,7 @@ async def tabelle_erstellen(app, titel, spalten, zeilen):
     path = pc.new_path(titel, ".xlsx")
     await asyncio.to_thread(dokumente.write_table, titel, spalten, zeilen, path)
     await app.show(file_card(path))
-    return f"Gespeichert: {path}"
+    return f"Gespeichert{' und geoeffnet' if await asyncio.to_thread(open_now, path) else ''}: {path}"
 
 
 @tool("Textdatei, Webseite oder kleines Programm speichern. Webseiten, Spiele und Rechner als eine einzige .html-Datei mit allem darin. Endungen: " + " ".join(WRITABLE),
@@ -197,14 +208,47 @@ async def datei_schreiben(app, dateiname, inhalt):
     return f"Gespeichert: {path}"
 
 
-@tool("Fertigen E-Mail-Entwurf zeigen. Abschicken kann nur der Nutzer. an: Adresse, falls bekannt.", ["betreff", "text"], lambda a: "Schreibt die E-Mail",
-      an=TEXT, betreff=TEXT, text=TEXT)
-async def mail_entwurf(app, betreff, text, an=""):
-    to = an if re.fullmatch(r"[\w.+-]+@[\w-]+\.[\w.-]*\w", an or "") else ""
+@tool("E-Mail schreiben: oeffnet sie fertig ausgefuellt im Mailprogramm des Nutzers, auch mit Anhaengen. Auf Senden drueckt nur der Nutzer. an: Adresse, falls bekannt, mehrere mit Komma. anhaenge: Pfade aus dateien_suchen oder von eben erstellten Dateien.",
+      ["betreff", "text"], lambda a: "Schreibt die E-Mail", an=TEXT, betreff=TEXT, text=TEXT, anhaenge={"type": "array", "items": TEXT})
+async def mail_entwurf(app, betreff, text, an="", anhaenge=()):
+    to = ", ".join(a for a in re.split(r"[,;\s]+", an or "") if re.fullmatch(r"[\w.+-]+@[\w-]+\.[\w.-]*\w", a))
+    files = [own_path(p) for p in anhaenge or []]
+    if any(not os.path.isfile(f) for f in files) or sum(os.path.getsize(f) for f in files) > 20_000_000:
+        return "Als Anhang gehen nur einzelne Dateien, zusammen hoechstens 20 MB."
     program, gmail = dokumente.mail_links(to, betreff, text)
-    await app.show(Result(card={"title": betreff, "lines": [f"An: {to or '(Adresse fehlt noch)'}"], "text": text, "copy": text},
-                          buttons=[("Im Mailprogramm öffnen", lambda: pc.start(program)), ("In Gmail öffnen", lambda: netz.open_url(gmail))]))
-    return "Der Entwurf wird angezeigt, abschicken muss der Nutzer selbst."
+    draft = pc.new_path(betreff, ".eml", drafts())
+    await asyncio.to_thread(dokumente.write_mail, to, betreff, text, files, draft)
+    # Ohne Outlook kennt oft kein Programm die Entwurfsdatei: dann geht der Text ueber mailto
+    by_file = bool(files) or bool(pc.outlook())
+    again = (lambda: pc.open_draft(draft)) if by_file else (lambda: pc.start(program))
+    opened = await asyncio.to_thread(open_now, draft, lambda _: again())
+    lines = [f"An: {to or '(Adresse fehlt noch)'}"] + [f"Anhang: {os.path.basename(f)}" for f in files]
+    buttons = [("Noch einmal öffnen" if opened else "Im Mailprogramm öffnen", again)]
+    if not files:
+        buttons.append(("In Gmail öffnen", lambda: netz.open_url(gmail)))
+    await app.show(Result(card={"kind": "mail", "title": betreff, "lines": lines, "text": text, "copy": text}, buttons=buttons))
+    return ("Die E-Mail ist fertig ausgefuellt im Mailprogramm offen. " if opened else "Der Entwurf wird im Jarvis-Fenster angezeigt. ") + "Senden muss der Nutzer selbst."
+
+
+@tool("Termin fuer den Kalender anlegen, oeffnet ihn fertig ausgefuellt. Speichern muss der Nutzer. beginn im Format 2026-01-31 18:30.", ["titel", "beginn"],
+      lambda a: "Bereitet den Termin vor", titel=TEXT, beginn=TEXT, dauer_minuten=NUMBER, ort=TEXT, notiz=TEXT)
+async def termin_erstellen(app, titel, beginn, dauer_minuten=60, ort="", notiz=""):
+    begin = time.mktime(time.strptime(beginn.replace("T", " ")[:16], "%Y-%m-%d %H:%M"))
+    path = pc.new_path(titel, ".ics", drafts())
+    dokumente.write_event(titel, begin, max(1, int(dauer_minuten or 60)), ort, notiz, path)
+    opened = await asyncio.to_thread(open_now, path, pc.open_draft)
+    await app.show(Result(card={"kind": "termin", "title": titel, "lines": [time.strftime("%d.%m.%Y um %H:%M Uhr", time.localtime(begin)), *([ort] if ort else [])]},
+                          buttons=[("Im Kalender öffnen", lambda: pc.open_draft(path))]))
+    return ("Der Termin ist im Kalender offen" if opened else "Der Termin wird angezeigt") + ", speichern muss ihn der Nutzer selbst."
+
+
+@tool("Word-, Excel- oder PowerPoint-Datei zusaetzlich als PDF speichern. Das Original bleibt.", ["pfad"], lambda a: "Speichert als PDF", pfad=TEXT)
+async def als_pdf(app, pfad):
+    path = own_path(pfad)
+    target = pc.new_path(os.path.splitext(os.path.basename(path))[0], ".pdf", os.path.dirname(path))
+    await asyncio.to_thread(pc.to_pdf, path, target)
+    await app.show(file_card(target))
+    return f"Gespeichert: {target}"
 
 
 # ---------- Dateien ----------
@@ -234,6 +278,55 @@ async def datei_lesen(app, pfad):
     if not path.lower().endswith(dokumente.READABLE):
         return "Diese Dateiart kann ich nicht lesen."
     return await asyncio.to_thread(dokumente.read_file, path, 60000, 60) or "Die Datei enthaelt keinen lesbaren Text (vielleicht ein eingescanntes PDF)."
+
+
+def own_target(ordner: str) -> str:
+    path = pc.folder(pc.FOLDER_NAMES[ordner.lower()]) if ordner.lower() in pc.FOLDER_NAMES else own_path(ordner)
+    if not os.path.isdir(path):
+        raise ValueError("Das Ziel ist kein Ordner.")
+    return path
+
+
+@tool("Neuen Ordner anlegen. in_ordner: Desktop, Dokumente, Downloads, Bilder, Musik, Videos oder ein Pfad darin.", ["ordnername", "in_ordner"],
+      lambda a: f"Legt den Ordner {text_of(a.get('ordnername'), 40)} an", ordnername=TEXT, in_ordner=TEXT)
+async def ordner_erstellen(app, ordnername, in_ordner):
+    path = pc.new_path(ordnername, "", own_target(in_ordner))
+    os.makedirs(path)
+    return f"Angelegt: {path}"
+
+
+@tool("Dateien oder Ordner verschieben, umbenennen oder kopieren, innerhalb der eigenen Ordner. Der Nutzer wird vorher automatisch gefragt, ausser beim Kopieren. ziel_ordner: Name oder Pfad eines Ordners. neuer_name nur bei genau einer Datei, ohne Endung. Ohne ziel_ordner wird nur umbenannt.",
+      ["pfade", "aktion"], lambda a: "Kopiert Dateien" if a.get("aktion") == "kopieren" else "Bereitet das Verschieben vor",
+      pfade={"type": "array", "items": TEXT}, aktion={"enum": ["verschieben", "kopieren", "umbenennen"]}, ziel_ordner=TEXT, neuer_name=TEXT)
+async def dateien_verschieben(app, pfade, aktion, ziel_ordner="", neuer_name=""):
+    paths = [own_path(p) for p in pfade][:200]
+    roots = {os.path.normcase(os.path.realpath(pc.folder(n))) for n in OWN}
+    if not paths or any(os.path.normcase(p) in roots for p in paths):
+        return "Das geht nicht mit den Hauptordnern selbst."
+    if neuer_name and len(paths) > 1:
+        return "neuer_name geht nur bei genau einer Datei."
+    if not ziel_ordner and not neuer_name:
+        return "ziel_ordner oder neuer_name fehlt."
+    moves = []
+    for path in paths:
+        stem, ending = ("", "") if os.path.isdir(path) else os.path.splitext(os.path.basename(path))
+        stem = stem or os.path.basename(path)
+        wanted = re.sub(re.escape(ending) + "$", "", neuer_name, flags=re.I) if neuer_name and ending else neuer_name  # die Endung bleibt immer gleich
+        moves.append((path, pc.new_path(wanted or stem, ending, own_target(ziel_ordner) if ziel_ordner else os.path.dirname(path))))
+    if aktion != "kopieren":
+        lines = [f"{os.path.basename(a)} nach {b}" for a, b in moves]
+        yes, said = await app.approve(f"Soll ich {'diese Datei' if len(moves) == 1 else f'{len(moves)} Dateien'} {'umbenennen' if not ziel_ordner else 'verschieben'}?",
+                                      lines[:12] + ([f"und {len(lines) - 12} weitere"] if len(lines) > 12 else []))
+        if not yes:
+            return f"Nicht ausgefuehrt. {said}"
+    done, failed = [], []
+    for old, new in moves:
+        try:
+            await asyncio.to_thread(pc.relocate, old, new, aktion == "kopieren")
+            done.append(new)
+        except (OSError, ValueError) as error:
+            failed.append(f"{os.path.basename(old)}: {error}")
+    return "\n".join((["Erledigt:"] + done if done else []) + (["Nicht geklappt:"] + failed if failed else []))
 
 
 def picture(source) -> list:
@@ -346,6 +439,13 @@ async def oeffnen(app, was):
             return f"Nicht gestartet. {said}"
     pc.start(path)
     return f"Geoeffnet: {path}"
+
+
+@tool("Eine bestimmte Seite der Windows-Einstellungen oeffnen. Aendern kann sie der Nutzer, oder du danach mit app_ansehen.", ["seite"], lambda a: "Öffnet die Einstellungen",
+      seite={"enum": list(pc.SETTINGS)})
+async def einstellungen_oeffnen(app, seite):
+    pc.start("ms-settings:" + pc.SETTINGS[seite])
+    return "Offen."
 
 
 @tool("Offenes Programm schliessen. Es fragt selbst nach, ob gespeichert werden soll.", ["name"], lambda a: f"Schließt {text_of(a.get('name'), 40)}", name=TEXT)
