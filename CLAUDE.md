@@ -12,7 +12,7 @@ Jarvis: deutscher Sprachassistent für Windows, kostenlose Variante. Der Nutzer 
 - `pc.py` – Programme, Dateien, Lautstärke, Fenster (Windows)
 - `dokumente.py` – Word, Excel, E-Mail-Entwurf, Dateien lesen
 - `netz.py` – Suche und Nachrichten ohne Browserfenster
-- `gedaechtnis.py` – Merksätze in `gedaechtnis.json`
+- `gedaechtnis.py` – Merksätze (`gedaechtnis.json`), Gesprächsverlauf (`verlauf.jsonl`), Erinnerungen und Routinen. Alle Pfade hängen an `PATH`, damit Tests nie echte Daten anfassen. Vergessen immer über `Jarvis.forget()`, das räumt auch das laufende Gespräch auf
 - `llm.py` – Ollama (eigene Schnittstelle `/api/chat`) oder Gemini
 - `tts.py` – Stimme (edge-tts); ohne Ton spricht `frontend/main.js` über den Browser
 - `screen_capture.py` – Bildschirm ansehen

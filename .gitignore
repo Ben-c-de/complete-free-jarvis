@@ -8,5 +8,8 @@ config.json
 *.neu
 pi/modelle/
 gedaechtnis.json*
+verlauf.jsonl*
+erinnerungen.json*
+routinen.json*
 entwuerfe/
 pruefbericht.txt

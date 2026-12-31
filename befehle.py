@@ -122,6 +122,8 @@ def instant(text: str) -> tuple[str, str] | None:
     if len(short.split()) > 6 or re.search(r"\b(?:und|dann|danach|aber|wenn|sobald|nicht)\b|[?,]\s*\w", short, re.I):
         return None
     found = route(text)
+    if found and found[0] == "TIMER_WEG" and not re.search(r"\balle\b", short, re.I):
+        return None  # welche Erinnerung gemeint ist, soll Claude nachsehen
     return found if found and found[0] in INSTANT else None
 
 
@@ -141,6 +143,9 @@ def route(text: str) -> tuple[str, str] | None:
             return None
         if name in ("KI", "PRAESENTATION", "DOKUMENT", "MAIL", "TIMER", "WETTER", "ABLAGE"):
             argument = short
+        if name == "TIMER_WEG":  # "loesch die Erinnerung an den Zahnarzt" meint nur diese eine
+            one = re.search(r"\b(?:an|für) (?:den |die |das |meine[nr]? |mein )?(.+?)(?: (?:löschen|abbrechen|stoppen|weg|aus))?$", short, re.I)
+            argument = one[1] if one else "alle" if re.search(r"\balle\b", short, re.I) else ""
         return name, argument
     return None
 
@@ -297,23 +302,65 @@ class Skills:
 
     def set_timer(self, seconds: float, reason: str) -> Result:
         due = time.time() + seconds
-        number = max(self.timers, default=0) + 1
+        number = max([*self.timers, *gedaechtnis.reminders()], default=0) + 1
+        gedaechtnis.keep_reminder(number, due, reason)
+        self._run_timer(number, due, reason)
+        clock = self.when(due)
+        return Result(f"Läuft. Ich melde mich {clock}.", {"title": reason or "Timer", "lines": [f"Fällig {clock}. Ist Jarvis dann zu, meldet er sich beim nächsten Start."]})
 
+    @staticmethod
+    def when(due: float) -> str:
+        today = time.strftime("%d.%m.%Y", time.localtime(due)) == time.strftime("%d.%m.%Y")
+        return time.strftime("um %H:%M Uhr" if today else "am %d.%m.%Y um %H:%M Uhr", time.localtime(due))
+
+    def _run_timer(self, number: int, due: float, reason: str):
         async def ring():
             try:
-                await asyncio.sleep(seconds)
+                # In Etappen, damit es auch nach dem Ruhezustand des PCs stimmt
+                while (left := due - time.time()) > 0:
+                    await asyncio.sleep(min(left, 30))
+                if not self.app.clients:
+                    return  # niemand da: bleibt gespeichert und kommt beim naechsten Start
+                gedaechtnis.drop_reminder(number)
                 await self.app.announce(Result(f"Kleine Erinnerung: {reason}." if reason else "Die Zeit ist um.", {"title": reason or "Timer abgelaufen", "lines": [time.strftime("%H:%M Uhr")]}))
             finally:
-                self.timers.pop(number, None)
+                self.timers.pop(number, None)  # beim Beenden bleibt die Datei stehen, nur der Wecker endet
         self.timers[number] = self.app.later(ring())
-        clock = time.strftime("%H:%M", time.localtime(due))
-        return Result(f"Läuft. Ich melde mich um {clock} Uhr.", {"title": reason or "Timer", "lines": [f"Fällig um {clock} Uhr. Jarvis muss dafür geöffnet bleiben."]})
 
-    async def do_timer_weg(self, _):
-        count = len(self.timers)
-        for task in list(self.timers.values()):
-            task.cancel()
-        return Result("Alle Timer sind aus." if count else "Es läuft gerade kein Timer.")
+    def restore_timers(self):
+        """Nach dem Start: kuenftige Erinnerungen wieder scharf stellen."""
+        for number, entry in gedaechtnis.reminders().items():
+            if number not in self.timers and entry["zeit"] > time.time():
+                self._run_timer(number, entry["zeit"], entry["woran"])
+
+    def missed_timers(self) -> list[str]:
+        """Was faellig wurde, waehrend Jarvis zu war. Wird genau einmal gemeldet."""
+        missed = [(n, e) for n, e in gedaechtnis.reminders().items() if n not in self.timers and e["zeit"] <= time.time()]
+        for number, _ in missed:
+            gedaechtnis.drop_reminder(number)
+        return [f"{e['woran'] or 'Timer'}, fällig {self.when(e['zeit'])}" for _, e in sorted(missed, key=lambda m: m[1]["zeit"])]
+
+    def cancel_timers(self, which: str = "") -> list[str]:
+        """Eine bestimmte Erinnerung absagen, nach Nummer oder Stichwort. Ohne Angabe alle."""
+        words, gone = re.findall(r"\w+", which.lower()), []
+        for number, entry in gedaechtnis.reminders().items():
+            if not words or words == [str(number)] or all(w in entry["woran"].lower() for w in words):
+                gedaechtnis.drop_reminder(number)
+                if task := self.timers.get(number):
+                    task.cancel()
+                gone.append(entry["woran"] or "Timer")
+        return gone
+
+    async def do_timer_weg(self, which):
+        items = sorted(gedaechtnis.reminders().values(), key=lambda e: e["zeit"])
+        if not which and len(items) > 1:
+            return Result("Welche davon? Sag zum Beispiel: Lösch die Erinnerung an den Zahnarzt. Oder: Lösch alle Timer.",
+                          {"title": "Offene Erinnerungen", "lines": [f"{e['woran'] or 'Timer'}, {self.when(e['zeit'])}" for e in items[:12]]})
+        which = "" if which == "alle" else which
+        gone = self.cancel_timers(which)
+        if which:
+            return Result(f"Abgesagt: {', '.join(gone)}." if gone else f"Eine Erinnerung an {which} finde ich nicht.")
+        return Result("Alle Timer sind aus." if gone else "Es läuft gerade kein Timer.")
 
     # ----- Merken
     async def do_merken(self, fact):
@@ -327,8 +374,21 @@ class Skills:
                       {"title": "Gedächtnis", "lines": items} if items else None)
 
     async def do_vergessen(self, what):
-        count = gedaechtnis.forget(what)
+        if what.strip().lower() == "alles":
+            async def go():
+                self.app.forget("alles")
+                self.app.refresh_memory()
+                return Result("Alles vergessen. Wir fangen von vorne an.")
+            return self.confirm("Soll ich wirklich alles vergessen, auch unsere Gespräche und deine Routinen?", go)
+        found = gedaechtnis.talks_about(what)
+        count = self.app.forget(what, len(found) <= 3)
         self.app.refresh_memory()
+        if len(found) > 3:
+            async def talks_too():
+                self.app.forget(what)
+                return Result("Auch die Gespräche sind gelöscht.")
+            return self.confirm(f"{'Der Merksatz ist weg. ' if count else ''}Soll ich auch {len(found)} frühere Gespräche löschen, in denen {what} vorkommt?", talks_too)
+        count += len(found)
         return Result("Schon vergessen." if count else "Dazu hatte ich mir nichts gemerkt.")
 
     def _notes(self): return os.path.join(pc.work_folder(), "Notizen.txt")

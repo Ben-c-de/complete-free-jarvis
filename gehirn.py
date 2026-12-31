@@ -108,7 +108,7 @@ class Claude:
 class Conversation:
     """Das laufende Gespraech. stream() liefert ("text", Stueck), ("pause", "") und ("tool", (Name, Eingabe))."""
 
-    def __init__(self, model: str, system, tools_url: str, token: str, effort: str = "low", allow_extra_cost: bool = False):
+    def __init__(self, model: str, system, tools_url: str, token: str, effort: str = "medium", allow_extra_cost: bool = False):
         self.model, self.system, self.effort = model if model in MODELS else "sonnet", system, effort
         self.tools_url, self.token, self.allow_extra_cost = tools_url, token, allow_extra_cost
         self.process = None
@@ -117,6 +117,7 @@ class Conversation:
         self.last_used = 0.0
         self.unfinished = False      # eine abgebrochene Antwort ist noch unterwegs
         self.blocked_until = 0.0     # Limit erreicht
+        self.tools: int | None = None  # wie viele Jarvis-Werkzeuge bei Claude angekommen sind
         self.lock = asyncio.Lock()
 
     async def start(self):
@@ -216,7 +217,11 @@ class Conversation:
             kind = data.get("type")
             if data.get("parent_tool_use_id"):
                 continue
-            if kind == "rate_limit_event":
+            if kind == "system" and data.get("subtype") == "init":
+                self.tools = sum(str(t).startswith("mcp__jarvis__") for t in data.get("tools") or [])
+                if not self.tools:
+                    print("  Achtung: Claude sieht die Jarvis-Werkzeuge nicht. Starte 7_pruefen.bat.", flush=True)
+            elif kind == "rate_limit_event":
                 await self._check_limit(data.get("rate_limit_info") or {})
             elif kind == "stream_event":
                 event = data.get("event") or {}

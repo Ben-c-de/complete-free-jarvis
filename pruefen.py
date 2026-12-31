@@ -42,6 +42,32 @@ def question():
     return True, "Claude antwortet"
 
 
+def tools():
+    """Kommen die Jarvis-Werkzeuge wirklich bei Claude an? Eigener Server auf einem Nebenport."""
+    import asyncio
+    import uvicorn
+    import gehirn
+    import server
+    port = 8349
+
+    async def ask():
+        web = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+        running = asyncio.create_task(web.serve())
+        claude = gehirn.Conversation("haiku", lambda: "Antworte kurz.", f"http://127.0.0.1:{port}/mcp", server.TOKEN, "low")
+        try:
+            while not web.started and not running.done():
+                await asyncio.sleep(.1)
+            async for _ in claude.stream("Antworte nur mit: bereit"):
+                pass
+            return claude.tools or 0
+        finally:
+            await claude.close()
+            web.should_exit = True
+            await running
+    count = asyncio.run(asyncio.wait_for(ask(), 90))
+    return count > 0, f"{count} Werkzeuge kommen bei Claude an" if count else "Claude sieht keine Werkzeuge. Oft blockiert ein Virenscanner die Verbindung"
+
+
 def apps():
     import pc
     found = pc.load_apps()
@@ -76,6 +102,7 @@ if __name__ == "__main__":
     check("Gehirn", brain)
     check("Claude", claude)
     check("Testfrage", question)
+    check("Werkzeuge", tools)
     check("Programme", apps)
     check("App bedienen", control)
     with open(os.path.join(HERE, "pruefbericht.txt"), "w", encoding="utf-8") as f:

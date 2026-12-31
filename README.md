@@ -44,7 +44,10 @@ Es gibt keine feste Befehlsliste, sag es in deinen Worten. Zur Verfügung stehen
 - Word-Dokumente, Excel-Tabellen, E-Mail-Entwürfe, kleine Webseiten und Spiele
 - deine Dateien suchen, lesen, zusammenfassen (Desktop, Dokumente, Downloads, Bilder, Musik, Videos)
 - Programme, Musik, Lautstärke, Bildschirm ansehen, Zwischenablage, Erinnerungen, Notizen
-- sich merken, was dir wichtig ist
+- sich merken, was dir wichtig ist, und sich an frühere Gespräche erinnern, auch nach einem Neustart („Weißt du noch, was wir über den Verleih besprochen haben?“)
+- gründlich nachdenken: „Denk gründlich darüber nach, …“ Er recherchiert und prüft im Hintergrund und meldet sich nach einigen Minuten. Das verbraucht mehr von deinem Claude-Limit
+- Routinen lernen: „Wenn ich Feierabend sage, mach die Musik aus und zeig mir das Wetter für morgen.“
+- Erinnerungen bis zu einem Jahr im Voraus. War Jarvis zu, holt er sie beim nächsten Start nach
 - Apps bedienen: Er sieht das Fenster, klickt und tippt. Je App fragt er einmal, vor dem Senden, Kaufen oder Löschen jedes Mal
 - alles andere über einen PowerShell-Befehl, den **du vorher siehst und freigibst**
 
@@ -75,6 +78,7 @@ Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README
 - Mit Claude als Gehirn gehen deine Fragen, das Gedächtnis und alles, was er dafür liest oder ansieht (Dateien, Bildschirm, Zwischenablage), an Anthropic. Ob das zum Training benutzt werden darf, stellst du auf claude.ai unter Einstellungen, Datenschutz ein.
 - Für Fotos in Präsentationen geht nur das Suchwort an Openverse und Wikimedia Commons.
 - Gedächtnis (`gedaechtnis.json`) und Notizen bleiben auf dem PC. Das Gedächtnis wird dem Sprachmodell mitgegeben, mit Gemini also auch Google.
+- Gespräche speichert Jarvis unverschlüsselt in `verlauf.jsonl` auf dem PC. Nach einem Start bekommt das Sprachmodell die letzten fünf Wortwechsel, ältere nur, wenn Claude danach sucht. „Vergiss alles“ löscht Merksätze, Verlauf und Routinen.
 - Mit Gemini gehen Fragen und Bildschirmfotos an Google. Vorher Passwörter, Banking und Kundendaten schließen.
 - `config.json` enthält den Schlüssel. Nie weitergeben oder hochladen.
 
