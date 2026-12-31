@@ -24,7 +24,9 @@ def quiet(monkeypatch, tmp_path):
     monkeypatch.setattr(pc, "start", lambda path: None)  # im Test nichts wirklich oeffnen
     for name in pc.FOLDER_KEYS:
         (tmp_path / name).mkdir()
-    gedaechtnis._save([])
+    gedaechtnis.forget("alles")
+    for number in gedaechtnis.reminders():
+        gedaechtnis.drop_reminder(number)
 
 
 def llm(replies, provider="gemini"):

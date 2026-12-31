@@ -141,9 +141,16 @@ def test_shutdown_and_tidy_ask_first(monkeypatch):
 
 def test_files_only_from_own_folders(tmp_path, monkeypatch):
     (tmp_path / "geheim.txt").write_text("x"); (tmp_path / "Dokumente" / "Brief.txt").write_text("Hallo Welt")
-    os.symlink(tmp_path / "geheim.txt", tmp_path / "Dokumente" / "trick.txt")
+    if sys.platform == "win32":  # Symlinks brauchen hier Adminrechte, eine Verknuepfung des Ordners nicht
+        import _winapi
+        (tmp_path / "aussen").mkdir(); (tmp_path / "aussen" / "geheim.txt").write_text("x")
+        _winapi.CreateJunction(str(tmp_path / "aussen"), str(tmp_path / "Dokumente" / "trick"))
+        trick = tmp_path / "Dokumente" / "trick" / "geheim.txt"
+    else:
+        trick = tmp_path / "Dokumente" / "trick.txt"
+        os.symlink(tmp_path / "geheim.txt", trick)
     assert use("datei_lesen", pfad=str(tmp_path / "Dokumente" / "Brief.txt"))[1] == "Hallo Welt"
-    for path in (tmp_path / "geheim.txt", tmp_path / "Dokumente" / ".." / "geheim.txt", tmp_path / "Dokumente" / "trick.txt"):
+    for path in (tmp_path / "geheim.txt", tmp_path / "Dokumente" / ".." / "geheim.txt", trick):
         assert use("datei_lesen", pfad=str(path))[2]["isError"]
     started = []
     monkeypatch.setattr(pc, "start", started.append); monkeypatch.setattr(pc, "open_app", lambda n: None)
