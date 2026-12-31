@@ -2,7 +2,7 @@
 import asyncio, io, json, os, sys
 import pytest
 from fastapi.testclient import TestClient
-from test_jarvis import ORIGIN, llm, quiet, spoken  # noqa: F401 (quiet ist eine Fixture)
+from test_jarvis import ORIGIN, llm, quiet, run_with_python, spoken  # noqa: F401 (quiet ist eine Fixture)
 import befehle, dokumente, folien, gedaechtnis, gehirn, netz, pc, server, werkzeuge
 
 FAKE = r'''#!%s
@@ -33,7 +33,8 @@ for line in sys.stdin:
 @pytest.fixture
 def talk(monkeypatch, tmp_path):
     fake = tmp_path / "claude"
-    fake.write_text(FAKE); fake.chmod(0o755)
+    fake.write_text(FAKE)
+    run_with_python(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "geheim")
     monkeypatch.setattr(gehirn.Claude, "program", staticmethod(lambda: str(fake)))
     j = server.Jarvis()
@@ -169,6 +170,42 @@ def test_word_and_excel(tmp_path):
     from openpyxl import load_workbook
     sheet = load_workbook(folder / "Kosten 2026.xlsx").active
     assert sheet["B3"].value == "=SUM(B2:B2)" and sheet["B4"].data_type == "s" and "Rad | 20.5" in dokumente.read_file(str(folder / "Kosten 2026.xlsx"))
+
+
+def test_mail_opens_with_attachment(tmp_path, monkeypatch):
+    from email import message_from_bytes, policy
+    opened = []
+    monkeypatch.setattr(pc, "start", opened.append)
+    (tmp_path / "Dokumente" / "Plan.pdf").write_bytes(b"%PDF-1"); (tmp_path / "geheim.txt").write_text("x")
+    app, text, _ = use("mail_entwurf", an="a@b.de, unsinn, c@d.de", betreff="Grüße\nBcc: x@y.z", text="Hallo Jörg,\n\nbis bald", anhaenge=[str(tmp_path / "Dokumente" / "Plan.pdf")])
+    mail = message_from_bytes(open(opened[0], "rb").read(), policy=policy.default)
+    assert mail["X-Unsent"] == "1" and mail["To"] == "a@b.de, c@d.de" and mail["Subject"] == "Grüße Bcc: x@y.z" and mail["Bcc"] is None
+    assert "Hallo Jörg" in mail.get_body().get_content() and [a.get_filename() for a in mail.iter_attachments()] == ["Plan.pdf"]
+    assert "Senden muss der Nutzer" in text and app.cards[0]["kind"] == "mail"
+    assert use("mail_entwurf", betreff="x", text="y", anhaenge=[str(tmp_path / "geheim.txt")])[2]["isError"] and len(opened) == 1
+
+
+def test_event_and_moving_files(tmp_path, monkeypatch):
+    opened, docs = [], tmp_path / "Dokumente"
+    monkeypatch.setattr(pc, "start", opened.append)
+    use("termin_erstellen", titel="Zahnarzt, Kontrolle", beginn="2026-03-05 14:30", dauer_minuten=30)
+    event = open(opened[0], encoding="utf-8").read()
+    assert "SUMMARY:Zahnarzt\\, Kontrolle" in event and event.count("BEGIN:VEVENT") == 1
+    (docs / "a.txt").write_text("1"); (tmp_path / "Desktop" / "a.txt").write_text("alt")
+    move = dict(pfade=[str(docs / "a.txt")], aktion="verschieben", ziel_ordner="Desktop")
+    use("dateien_verschieben", "nein", **move); assert (docs / "a.txt").exists()
+    use("dateien_verschieben", "ja", **move)
+    assert not (docs / "a.txt").exists() and (tmp_path / "Desktop" / "a.txt").read_text() == "alt" and (tmp_path / "Desktop" / "a 2.txt").read_text() == "1"
+    use("dateien_verschieben", "ja", pfade=[str(tmp_path / "Desktop" / "a 2.txt")], aktion="umbenennen", neuer_name="b.exe")
+    assert [p.name for p in (tmp_path / "Desktop").glob("b*")] == ["b.exe.txt"]  # die Endung laesst sich nicht aendern
+    assert use("dateien_verschieben", "ja", pfade=[str(docs)], aktion="verschieben", ziel_ordner="Desktop")[1].startswith("Das geht nicht")
+    (docs / "offen.txt").write_text("x")
+    def locked(*_): raise PermissionError(13, "gesperrt")
+    with monkeypatch.context() as m:
+        m.setattr(pc.os, "rename", locked)
+        assert "Nicht geklappt" in use("dateien_verschieben", "ja", **{**move, "pfade": [str(docs / "offen.txt")]})[1]
+    assert (docs / "offen.txt").exists() and not (tmp_path / "Desktop" / "offen.txt").exists()  # nichts doppelt
+    use("ordner_erstellen", ordnername="Schule", in_ordner="Desktop"); assert (tmp_path / "Desktop" / "Schule").is_dir()
 
 
 LONG = "Ein ziemlich langer Text, der trotzdem in den Kasten passen muss. " * 3

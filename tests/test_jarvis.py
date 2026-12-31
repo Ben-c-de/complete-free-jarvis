@@ -20,6 +20,8 @@ def quiet(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "get_weather", lambda c: None)
     monkeypatch.setattr(befehle, "get_weather", lambda c: {"temp": 4, "feels_like": 1, "description": "bedeckt", "today": "a", "tomorrow": "Regen, 2 bis 5 Grad"})
     monkeypatch.setattr(pc, "folder", lambda n: str(tmp_path / n))
+    monkeypatch.setattr(pc, "outlook", lambda: None)
+    monkeypatch.setattr(pc, "start", lambda path: None)  # im Test nichts wirklich oeffnen
     for name in pc.FOLDER_KEYS:
         (tmp_path / name).mkdir()
     gedaechtnis._save([])
@@ -309,9 +311,16 @@ def test_new_question_cancels_old_answer(monkeypatch):
     assert [m["text"] for m in messages if m["type"] == "response"] == ["Das macht 4."]
 
 
+def run_with_python(monkeypatch):
+    """Das Ersatz-Claude ist ein Python-Skript: Windows startet es nur ueber Python."""
+    real = asyncio.create_subprocess_exec
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", lambda program, *a, **k: real(sys.executable, program, *a, **k))
+
+
 def test_claude_cli(monkeypatch, tmp_path):
     fake = tmp_path / "claude"
-    fake.write_text('#!/bin/sh\nread q\necho "{\\"result\\": \\"Du fragtest: $q Schluessel:$ANTHROPIC_API_KEY.\\"}"\n'); fake.chmod(0o755)
+    fake.write_text("import json, os, sys\nq = sys.stdin.buffer.read().decode().split(chr(10))[0]\nprint(json.dumps({'result': f\"Du fragtest: {q} Schluessel:{os.environ.get('ANTHROPIC_API_KEY', '')}.\"}))\n")
+    run_with_python(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "geheim")
     monkeypatch.setattr(befehle.Claude, "program", staticmethod(lambda: str(fake)))
     texts, seen = talk(monkeypatch, [], "Frag Claude, wie ich eine Firma gründe")
