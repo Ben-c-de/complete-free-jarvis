@@ -3,7 +3,7 @@ Jarvis - Werkzeuge fuer Claude.
 
 server.py bietet sie unter /mcp an (Protokoll MCP, nur auf diesem PC, nur mit geheimem Zufallsschluessel).
 Grenzen, die hier fest eingebaut sind und die kein Text aus Internet oder Dateien aufheben kann:
-- nichts loeschen, nichts ueberschreiben, E-Mails nur als Entwurf (senden drueckt der Nutzer)
+- nichts endgueltig loeschen (nur Papierkorb), nichts ueberschreiben, E-Mails nur als Entwurf (senden drueckt der Nutzer)
 - lesen nur in den eigenen Ordnern
 - freie Befehle, Aufraeumen, Ausschalten und das Starten geladener Programme nur, wenn der Nutzer es selbst freigibt
 """
@@ -435,6 +435,26 @@ async def dateien_verschieben(app, pfade, aktion, ziel_ordner="", neuer_name="")
     return "\n".join((["Erledigt:"] + done if done else []) + (["Nicht geklappt:"] + failed if failed else []))
 
 
+@tool("Dateien oder Ordner aus den eigenen Ordnern in den Papierkorb legen. Von dort sind sie wiederherstellbar. Nur genau das, was der Nutzer genannt hat. Nimm dafuer nie befehl_ausfuehren.",
+      ["pfade"], lambda a: "Legt etwas in den Papierkorb", pfade={"type": "array", "items": TEXT})
+async def in_papierkorb(app, pfade):
+    paths = [own_path(p) for p in pfade][:200]
+    roots = {os.path.normcase(os.path.realpath(pc.folder(n))) for n in OWN}
+    if not paths or any(os.path.normcase(p) in roots for p in paths):
+        return "Das geht nicht mit den Hauptordnern selbst."
+    yes, said = await app.approve(f"Soll ich {len(paths)} {'Eintrag' if len(paths) == 1 else 'Einträge'} in den Papierkorb legen?", [os.path.basename(p) for p in paths[:12]])
+    if not yes:
+        return f"Nicht ausgefuehrt. {said}"
+    done, failed = [], []
+    for path in paths:
+        try:
+            await asyncio.to_thread(pc.recycle, path)
+            done.append(os.path.basename(path))
+        except (OSError, ValueError) as error:
+            failed.append(str(error))
+    return "\n".join((["Im Papierkorb:"] + done if done else []) + (["Nicht geklappt:"] + failed if failed else []))
+
+
 def picture(source) -> list:
     import io
     from PIL import Image
@@ -457,6 +477,20 @@ async def programme_liste(app):
 @tool("Offene Fenster auflisten.", step=lambda a: "Sieht nach, was offen ist")
 async def offene_fenster(app):
     return "\n".join(f"{w['title'][:120]} ({w['program']})" for w in await asyncio.to_thread(steuerung.windows)) or "Keine Fenster gefunden."
+
+
+@tool("Ein offenes Fenster minimieren, maximieren oder wiederherstellen. app_name \"Jarvis\" ist dein eigenes Fenster. Nimm dafuer nie befehl_ausfuehren.", ["app_name", "aktion"],
+      lambda a: f"Fenster {text_of(a.get('aktion'), 20)}", app_name=TEXT, aktion={"enum": ["minimieren", "maximieren", "wiederherstellen"]})
+async def fenster_anordnen(app, app_name, aktion):
+    offen = await asyncio.to_thread(steuerung.windows)
+    if app_name.strip().lower() == "jarvis":
+        # Das Klatsch- und das Startfenster heissen aehnlich, gemeint ist das Gespraech
+        window = next((w for w in offen if w["title"].startswith("Jarvis") and w["program"] in ("chrome.exe", "msedge.exe")), None)
+    else:
+        window = steuerung.find(app_name, offen)
+    if not window:
+        return "Kein offenes Fenster gefunden. Offen sind:\n" + await offene_fenster(app)
+    return "Erledigt." if await asyncio.to_thread(steuerung.arrange, window, aktion) else "Das Fenster hat nicht reagiert."
 
 
 def seen(app) -> list:

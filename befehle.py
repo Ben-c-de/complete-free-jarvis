@@ -72,7 +72,7 @@ RULES = [(name, re.compile(pattern, re.I)) for name, pattern in [
     ("FOTO", r"screenshot|bildschirmfoto|bildschirmaufnahme"),
     ("ABLAGE", r"zwischenablage|was ich kopiert habe|kopierten? text"),
     ("LISTE", rf"was (?:ist|liegt|habe ich|steht|befindet sich).*\b({FOLDERS})\b|welche dateien.*\b({FOLDERS})\b"),
-    ("DESKTOP", r"^(?:zeig\w*|geh\w*) (?:den|meinen|zum|auf den)? ?desktop|fenster (?:minimieren|verkleinern|weg)|minimiere?\b"),
+    ("DESKTOP", r"^(?:zeig\w*|geh\w*) (?:den|meinen|zum|auf den)? ?desktop|^(?:alles|alle fenster) (?:minimieren|weg)$|^minimiere? (?:alles|alle fenster)$"),
     ("AUFRAEUMEN", rf"\b(?:räum\w*|sortier\w*|ordne|aufräumen)\b.*?\b({FOLDERS})\b|\b({FOLDERS})\b.*(?:aufräumen|sortieren|ordnen)"),
     ("ZURUECK", r"rückgängig"),
     ("ORDNER", r"^(?:erstell\w*|mach\w*|leg\w*) (?:einen |nen )?(?:neuen )?ordner(?: an)?(?: (?:auf|im|in) (?:dem|meinem|den)? ?desktop)?(?: an)?(?: namens| mit dem namen| mit namen| für)? ?(.*)"),

@@ -32,8 +32,10 @@ def powershell(script: str, timeout: float = 15, **values) -> str:
 
 
 def run_approved(command: str) -> str:
-    """Vom Nutzer freigegebenen Befehl ausfuehren und die Ausgabe zurueckgeben."""
-    return powershell("try { & ([ScriptBlock]::Create($env:J_BEFEHL)) 2>&1 | Out-String -Width 200 } catch { \"Fehler: $_\" }", 300, befehl=command)
+    """Befehl des Nutzers offen im Klartext ausfuehren und die Ausgabe zurueckgeben.
+
+    Bewusst ohne Umweg ueber Variable und ScriptBlock: Der Virenschutz soll sehen, was wirklich laeuft."""
+    return powershell("try { & {\n" + command + "\n} 2>&1 | Out-String -Width 200 } catch { \"Fehler: $_\" }", 300)
 
 
 def press(*codes: int, times: int = 1):
@@ -207,6 +209,21 @@ def close_app(name: str) -> int:
 
 
 # ---------- Dateien ----------
+def recycle(path: str):
+    """In den Papierkorb legen, ueber die Windows-Funktion dafuer. Von dort laesst es sich wiederherstellen."""
+    from ctypes import wintypes
+
+    class Operation(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort),
+                    ("aborted", wintypes.BOOL), ("mappings", ctypes.c_void_p), ("title", wintypes.LPCWSTR)]
+    names = ctypes.create_unicode_buffer(path + "\0")  # Liste, die mit zwei Nullen endet
+    # Loeschen (3) mit Papierkorb (0x40), ohne Fenster (0x4, 0x10, 0x400). 0x4000: lieber abbrechen als endgueltig loeschen
+    job = Operation(None, 3, ctypes.cast(names, wintypes.LPCWSTR), None, 0x40 | 0x4 | 0x10 | 0x400 | 0x4000, False, None, None)
+    code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(job))
+    if code or job.aborted or os.path.exists(path):
+        raise ValueError(f"{os.path.basename(path)} liess sich nicht in den Papierkorb legen. Ist es noch geoeffnet?")
+
+
 def find_files(name: str, limit: int = 5, seconds: float = 3) -> list[str]:
     """In den eigenen Ordnern nach Dateien und Ordnern suchen."""
     words = [w for w in re.split(r"[\s_.\-]+", name.lower()) if w]

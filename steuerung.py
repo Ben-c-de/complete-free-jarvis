@@ -156,6 +156,13 @@ def activate(window: dict) -> bool:
     return user32.GetForegroundWindow() == handle
 
 
+def arrange(window: dict, how: str) -> bool:
+    """Fenster minimieren, maximieren oder wiederherstellen. Geht auch bei Jarvis selbst, denn es wird nichts bedient."""
+    user32.ShowWindow(window["id"], {"minimieren": 6, "maximieren": 3, "wiederherstellen": 9}[how])
+    time.sleep(.3)
+    return bool(user32.IsIconic(window["id"])) == (how == "minimieren")
+
+
 def title_of(handle) -> str:
     text = ctypes.create_unicode_buffer(300)
     user32.GetWindowTextW(handle, text, 300)
