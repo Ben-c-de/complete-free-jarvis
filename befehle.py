@@ -232,21 +232,27 @@ class Skills:
         self.moves: list = []
         self.timers: dict = {}
         self.pending = None  # wartet auf ein Ja
+        self.important = False  # fragt auch, wenn der Nutzer Rueckfragen abgestellt hat
 
     def names(self) -> set[str]:
         return {n[3:].upper() for n in dir(self) if n.startswith("do_")}
 
     async def run(self, name: str, argument: str = "") -> Result:
         try:
-            return await getattr(self, f"do_{name.lower()}")(argument)
+            result = await getattr(self, f"do_{name.lower()}")(argument)
+            mode = self.app.config.get("rueckfragen")
+            if self.pending and (mode == "nie" or mode == "wichtig" and not self.important):
+                action, self.pending = self.pending, None
+                return await action()
+            return result
         except LLMError:
             raise
         except Exception as e:
             print(f"  {name}: {type(e).__name__}: {e}", flush=True)
             return Result("Das hat leider nicht geklappt.", {"title": "Fehler", "lines": [f"{type(e).__name__}: {e}"[:300]]})
 
-    def confirm(self, question: str, action) -> Result:
-        self.pending = action
+    def confirm(self, question: str, action, important: bool = False) -> Result:
+        self.pending, self.important = action, important
         return Result(question)
 
     def brain_for(self, wish: str):
@@ -379,7 +385,7 @@ class Skills:
                 self.app.forget("alles")
                 self.app.refresh_memory()
                 return Result("Alles vergessen. Wir fangen von vorne an.")
-            return self.confirm("Soll ich wirklich alles vergessen, auch unsere Gespräche und deine Routinen?", go)
+            return self.confirm("Soll ich wirklich alles vergessen, auch unsere Gespräche und deine Routinen?", go, True)
         found = gedaechtnis.talks_about(what)
         count = self.app.forget(what, len(found) <= 3)
         self.app.refresh_memory()
@@ -387,7 +393,7 @@ class Skills:
             async def talks_too():
                 self.app.forget(what)
                 return Result("Auch die Gespräche sind gelöscht.")
-            return self.confirm(f"{'Der Merksatz ist weg. ' if count else ''}Soll ich auch {len(found)} frühere Gespräche löschen, in denen {what} vorkommt?", talks_too)
+            return self.confirm(f"{'Der Merksatz ist weg. ' if count else ''}Soll ich auch {len(found)} frühere Gespräche löschen, in denen {what} vorkommt?", talks_too, True)
         count += len(found)
         return Result("Schon vergessen." if count else "Dazu hatte ich mir nichts gemerkt.")
 

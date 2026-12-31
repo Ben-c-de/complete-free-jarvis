@@ -104,13 +104,13 @@ async def vergessen(app, woerter):
     if not re.search(r"\w", woerter):
         return "Es fehlt, was vergessen werden soll."
     if re.findall(r"\w+", woerter.lower()) == ["alles"]:
-        yes, said = await app.approve("Soll ich wirklich alles vergessen?", ["Merksätze, frühere Gespräche und Routinen werden gelöscht. Das lässt sich nicht zurücknehmen."])
+        yes, said = await app.approve("Soll ich wirklich alles vergessen?", ["Merksätze, frühere Gespräche und Routinen werden gelöscht. Das lässt sich nicht zurücknehmen."], important=True)
         if not yes:
             return f"Nicht geloescht. {said}"
     found, with_talks = gedaechtnis.talks_about(woerter), True
     if len(found) > 3:  # ein haeufiges Wort soll nicht still den halben Verlauf kosten
         with_talks, _ = await app.approve(f"Soll ich auch {len(found)} frühere Gespräche löschen, in denen {text_of(woerter, 60)} vorkommt?",
-                                          [text_of(t["du"], 90) for t in found[-5:]] + ["Das lässt sich nicht zurücknehmen."])
+                                          [text_of(t["du"], 90) for t in found[-5:]] + ["Das lässt sich nicht zurücknehmen."], important=True)
     count = app.forget(woerter, with_talks)
     return f"{count} Merksaetze und {len(found) if with_talks else 0} fruehere Wortwechsel entfernt." + ("" if with_talks else " Die Gespraeche bleiben, der Nutzer wollte sie nicht loeschen.")
 
@@ -498,7 +498,7 @@ async def app_bedienen(app, aktion, beschreibung, endgueltig, x=None, y=None, te
     if aktion == "taste" and steuerung.MESSENGERS.search(app.window["program"]) and 0x0D in steuerung.parse_keys(text):
         endgueltig = True
     if endgueltig:
-        yes, said = await app.approve(f"{text_of(beschreibung, 150)}. Soll ich?", [f"Zuletzt getippt: {text_of(app.typed, 400)}"] if app.typed else [])
+        yes, said = await app.approve(f"{text_of(beschreibung, 150)}. Soll ich?", [f"Zuletzt getippt: {text_of(app.typed, 400)}"] if app.typed else [], important=True)
         if not yes:
             return f"Nicht ausgefuehrt. {said}"
     if aktion in ("klick", "doppelklick", "rechtsklick", "scrollen") and (x is None or y is None):
@@ -540,7 +540,7 @@ async def oeffnen(app, was):
             return "Mehrere Treffer, oeffne den passenden Pfad oder frag nach:\n" + "\n".join(hits)
         path = hits[0]
     if path.lower().endswith(RISKY):
-        allowed, said = await app.approve(f"Soll ich {os.path.basename(path)} wirklich starten?", [path])
+        allowed, said = await app.approve(f"Soll ich {os.path.basename(path)} wirklich starten?", [path], important=True)
         if not allowed:
             return f"Nicht gestartet. {said}"
     pc.start(path)

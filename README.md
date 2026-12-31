@@ -48,7 +48,7 @@ Es gibt keine feste Befehlsliste, sag es in deinen Worten. Zur Verfügung stehen
 - gründlich nachdenken: „Denk gründlich darüber nach, …“ Er recherchiert und prüft im Hintergrund und meldet sich nach einigen Minuten. Das verbraucht mehr von deinem Claude-Limit
 - Routinen lernen: „Wenn ich Feierabend sage, mach die Musik aus und zeig mir das Wetter für morgen.“
 - Erinnerungen bis zu einem Jahr im Voraus. War Jarvis zu, holt er sie beim nächsten Start nach
-- Apps bedienen: Er sieht das Fenster, klickt und tippt. Je App fragt er einmal, vor dem Senden, Kaufen oder Löschen jedes Mal
+- Apps bedienen: Er sieht das Fenster, klickt und tippt. Je App fragt er einmal, vor dem Senden, Kaufen oder Löschen jedes Mal. Mit `"rueckfragen": "wichtig"` in `config.json` fragt er nur noch bei Heiklem, mit `"nie"` gar nicht mehr (riskant: dann laufen auch Befehle, Käufe und Löschen sofort)
 - alles andere über einen PowerShell-Befehl, den **du vorher siehst und freigibst**
 
 Erstellte Dateien liegen in **Dokumente > Jarvis**. Fotos kommen von Openverse und Wikimedia Commons, die Nachweise stehen auf der letzten Folie.

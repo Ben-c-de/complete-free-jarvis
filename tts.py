@@ -9,6 +9,7 @@ Liefert diese Datei keinen Ton (b""), spricht automatisch der Browser.
 
 import asyncio
 import re
+import time
 
 import edge_tts
 
@@ -38,7 +39,73 @@ def clean_for_speech(text: str) -> str:
     return re.sub(r"[*_`#]+", "", text).strip()
 
 
+_waiting: asyncio.Task | None = None  # vorab geoeffnete Verbindung fuer den naechsten Satz
+
+
+async def _connect():
+    import aiohttp
+    from edge_tts import constants
+    from edge_tts.communicate import SSL_CTX as context, connect_id
+    from edge_tts.drm import DRM
+    session = aiohttp.ClientSession(trust_env=True, timeout=aiohttp.ClientTimeout(total=None, sock_connect=5))
+    try:
+        socket = await session.ws_connect(f"{constants.WSS_URL}&ConnectionId={connect_id()}&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
+                                          f"&Sec-MS-GEC-Version={constants.SEC_MS_GEC_VERSION}", compress=15, ssl=context,
+                                          headers=DRM.headers_with_muid(constants.WSS_HEADERS))
+    except BaseException:
+        await session.close()
+        raise
+    return session, socket, time.time()
+
+
+def prepare(config: dict):
+    """Verbindung zur Stimme schon oeffnen, waehrend noch nachgedacht wird. Das spart etwa eine halbe Sekunde."""
+    global _waiting
+    if config.get("tts_provider", "edge") != "edge":
+        return
+    old, _waiting = _waiting, asyncio.create_task(_connect())
+    _waiting.add_done_callback(lambda t: t.cancelled() or t.exception())  # Fehler sind egal, dann geht es den normalen Weg
+    if old:
+        old.add_done_callback(lambda t: t.cancelled() or t.exception() or asyncio.ensure_future(t.result()[0].close()))
+
+
+async def _prepared(text: str, config: dict) -> bytes:
+    """Ueber die vorbereitete Verbindung sprechen. b"", wenn das nicht geht."""
+    global _waiting
+    task, _waiting = _waiting, None
+    if not task:
+        return b""
+    session = None
+    try:
+        from edge_tts.communicate import TTSConfig, connect_id, date_to_string, escape, mkssml, parse_binary_message, remove_incompatible_characters, ssml_headers_plus_data
+        session, socket, since = await asyncio.wait_for(task, 3)
+        if socket.closed or time.time() - since > 20:
+            return b""
+        voice = TTSConfig(config.get("tts_voice") or DEFAULT_VOICE, config.get("tts_rate", "+0%"), "+0%", config.get("tts_pitch", "+0Hz"), "SentenceBoundary")
+        await socket.send_str(f"X-Timestamp:{date_to_string()}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
+                              '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},'
+                              '"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n')
+        await socket.send_str(ssml_headers_plus_data(connect_id(), date_to_string(), mkssml(voice, escape(remove_incompatible_characters(text)).encode())))
+        parts = []
+        while True:
+            message = await asyncio.wait_for(socket.receive(), 5)
+            if isinstance(message.data, bytes):
+                parts.append(parse_binary_message(message.data)[1])
+            elif not isinstance(message.data, str):
+                return b""  # Verbindung vorzeitig zu: lieber neu als halb
+            elif "Path:turn.end" in message.data:
+                return b"".join(parts)
+    except Exception as e:
+        print(f"  Stimme: ohne vorbereitete Verbindung ({type(e).__name__})", flush=True)
+        return b""
+    finally:
+        if session:
+            await session.close()
+
+
 async def _edge(text: str, config: dict) -> bytes:
+    if len(text) < 1000 and (audio := await _prepared(text, config)):
+        return audio
     speech = edge_tts.Communicate(
         text,
         config.get("tts_voice") or DEFAULT_VOICE,
