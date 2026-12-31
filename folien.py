@@ -17,6 +17,8 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
+import netz
+
 # Gehoeren zu Windows, sehen also ueberall gleich aus. Zahl: mittlere Zeichenbreite im Verhaeltnis zur Schriftgroesse.
 FONTS = {"Georgia": .53, "Segoe UI": .54, "Segoe UI Semibold": .56, "Bahnschrift": .53, "Constantia": .52, "Corbel": .50, "Candara": .50,
          "Cambria": .51, "Trebuchet MS": .53, "Palatino Linotype": .53, "Franklin Gothic Medium": .51, "Calibri": .50}
@@ -145,10 +147,17 @@ def fit(texts, width: float, height: float, font: str, largest: int, smallest: i
 AGENT = {"User-Agent": "JarvisAssistent/1.0 (private Nutzung)"}
 
 
+def _smaller(url: str, width) -> str:
+    """Wikimedia lehnt grosse Originale ab (Fehler 429) und bittet um Vorschaubilder in festen Breiten: https://w.wiki/GHai"""
+    match = re.fullmatch(r"(https://upload\.wikimedia\.org/wikipedia/commons)/(\w/\w\w/([^/?]+\.(?:jpe?g|png)))", url, re.I)
+    size = next((s for s in (1920, 1280, 960) if s < (width or 0)), None)
+    return f"{match[1]}/thumb/{match[2]}/{size}px-{match[3]}" if match and size else url
+
+
 def _openverse(http, query: str) -> list[dict]:
     found = http.get("https://api.openverse.org/v1/images/", params={"q": query, "license": "cc0,pdm,by,by-sa", "size": "large", "aspect_ratio": "wide", "page_size": 8})
     found.raise_for_status()
-    return [{"url": r["url"], "credit": f"{r.get('title') or 'Foto'}, {r.get('creator') or 'unbekannt'}, {str(r.get('license', '')).upper()} {r.get('license_version') or ''}".strip()}
+    return [{"url": _smaller(r["url"], r.get("width")), "credit": f"{r.get('title') or 'Foto'}, {r.get('creator') or 'unbekannt'}, {str(r.get('license', '')).upper()} {r.get('license_version') or ''}".strip()}
             for r in found.json().get("results", []) if not r.get("mature")]
 
 
@@ -170,7 +179,7 @@ def _commons(http, query: str) -> list[dict]:
 def find_photo(query: str) -> tuple[bytes, str] | None:
     """Freies Foto suchen, das man mit Namensnennung benutzen darf."""
     from PIL import Image
-    with httpx.Client(timeout=12, follow_redirects=True, headers=AGENT) as http:
+    with httpx.Client(verify=netz.TRUST, timeout=12, follow_redirects=True, headers=AGENT) as http:
         for source in (_openverse, _commons):
             try:
                 hits = source(http, query)
@@ -180,6 +189,9 @@ def find_photo(query: str) -> tuple[bytes, str] | None:
             for hit in hits[:4]:
                 try:
                     resp = http.get(hit["url"])
+                    if resp.status_code == 429:  # zu viele Anfragen: nicht weiter draengeln
+                        print("  Bildsuche: Die Fotoquelle bittet um eine Pause.", flush=True)
+                        break
                     if resp.status_code != 200 or len(resp.content) > 25_000_000:
                         continue
                     picture = Image.open(io.BytesIO(resp.content)).convert("RGB")

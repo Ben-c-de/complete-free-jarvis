@@ -59,7 +59,7 @@ Erstellte Dateien liegen in **Dokumente > Jarvis**. Fotos kommen von Openverse u
 
 ## Doppelklatschen (optional)
 
-`4_klatschen.bat` starten und das Fenster minimieren. Zweimal klatschen öffnet Jarvis.
+`4_klatschen.bat` starten und das Fenster minimieren. Zweimal klatschen öffnet Jarvis. Soll das Fenster mit Windows starten, sag bei `1_installieren.bat` ja dazu.
 
 Zusätzliche Programme beim Start: `apps`, `spotify_track` und `browser_url` in `config.json`.
 

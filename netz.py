@@ -12,6 +12,10 @@ from lxml import etree, html
 AGENT = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36",
          "Accept-Language": "de-DE,de;q=0.9"}
 NEWS_URL = "https://www.tagesschau.de/index~rss2.xml"
+# Virenscanner wie Norton pruefen verschluesselte Verbindungen mit einem eigenen Zertifikat, das nur Windows kennt.
+# Geprueft wird weiterhin, nur zusaetzlich gegen die Zertifikate, denen das System vertraut.
+TRUST = httpx.create_ssl_context()
+TRUST.load_default_certs()
 
 
 def _find(query: str) -> list[dict]:
@@ -35,7 +39,7 @@ def page_text(source: bytes, limit: int = 1800) -> str:
 
 async def read_page(url: str, limit: int = 1800) -> str:
     try:
-        async with httpx.AsyncClient(timeout=5, follow_redirects=True, headers=AGENT) as http:
+        async with httpx.AsyncClient(verify=TRUST, timeout=5, follow_redirects=True, headers=AGENT) as http:
             resp = await http.get(url)
         if resp.status_code != 200 or "html" not in resp.headers.get("content-type", ""):
             return ""
@@ -68,7 +72,7 @@ def parse_news(source: bytes, count: int = 6) -> list[dict]:
 
 async def news() -> list[dict]:
     try:
-        async with httpx.AsyncClient(timeout=6, follow_redirects=True, headers=AGENT) as http:
+        async with httpx.AsyncClient(verify=TRUST, timeout=6, follow_redirects=True, headers=AGENT) as http:
             return parse_news((await http.get(NEWS_URL)).content)
     except (httpx.HTTPError, ET.ParseError) as e:
         print(f"  Nachrichten: {type(e).__name__}", flush=True)

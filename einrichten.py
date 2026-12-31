@@ -15,16 +15,17 @@ def ask(question: str, default: str = "") -> str:
 
 
 def shortcut(folder: str):
-    """Verknuepfung in einem Windows-Ordner anlegen: Desktop oder Startup (Autostart)."""
+    """Verknuepfung in einem Windows-Ordner anlegen. Desktop startet Jarvis, Startup (Autostart) wartet nur aufs Klatschen."""
+    start = "4_klatschen.bat" if folder == "Startup" else "2_jarvis_starten.bat"
     script = (
         "$p = Join-Path ([Environment]::GetFolderPath($env:J_ORDNER)) 'Jarvis.lnk';"
         "$l = (New-Object -ComObject WScript.Shell).CreateShortcut($p);"
-        "$l.TargetPath = Join-Path $env:J_ROOT '2_jarvis_starten.bat';"
+        "$l.TargetPath = Join-Path $env:J_ROOT $env:J_START;"
         "$l.WorkingDirectory = $env:J_ROOT;"
         "$l.IconLocation = Join-Path $env:J_ROOT 'frontend\\jarvis.ico';"
         "$l.WindowStyle = 7; $l.Save()"
     )
-    env = {**os.environ, "J_ORDNER": folder, "J_ROOT": HERE}
+    env = {**os.environ, "J_ORDNER": folder, "J_ROOT": HERE, "J_START": start}
     result = subprocess.run(["powershell", "-NoProfile", "-Command", script], env=env)
     print("Angelegt." if result.returncode == 0 else "Das hat nicht geklappt, Jarvis laeuft trotzdem.")
 
@@ -103,7 +104,7 @@ def main():
     if sys.platform == "win32":
         if ask("\nJarvis-Symbol auf den Desktop legen? j/n", "j").lower().startswith("j"):
             shortcut("Desktop")
-        if ask("Jarvis automatisch mit Windows starten? j/n", "n").lower().startswith("j"):
+        if ask("Mit Windows aufs Klatschen warten (zweimal klatschen oeffnet Jarvis)? j/n", "n").lower().startswith("j"):
             shortcut("Startup")
     print("\nGespeichert. Starte Jarvis jetzt mit 2_jarvis_starten.bat")
     print("Tipp: Mit einem Claude-Abo macht 6_claude_verbinden.bat ihn um Welten schlauer.\n")
