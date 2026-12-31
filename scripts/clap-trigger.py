@@ -5,6 +5,7 @@ Hoert auf zwei laute Klatscher kurz hintereinander und startet dann Jarvis.
 Laeuft weiter, bis das Fenster geschlossen wird. Ist Jarvis schon offen, passiert nichts.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -48,6 +49,26 @@ class ClapDetector:
         return False
 
 
+def launch():
+    """Jarvis direkt starten. Das PowerShell-Skript braucht es nur, wenn weitere Programme mitstarten und angeordnet werden."""
+    root = os.path.dirname(HERE)
+    with open(os.path.join(root, "config.json"), encoding="utf-8-sig") as f:
+        config = json.load(f)
+    if any(config.get("apps") or []) or config.get("spotify_track") or config.get("browser_url"):
+        subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-File", SCRIPT_PATH])
+        return
+    subprocess.Popen([sys.executable, "server.py", "--fenster"], cwd=root, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+                     startupinfo=minimized())
+
+
+def minimized():
+    if sys.platform != "win32":
+        return None
+    info = subprocess.STARTUPINFO()
+    info.dwFlags, info.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 7
+    return info
+
+
 def listen(sd, detector):
     """Hoeren, bis das Mikrofon ausfaellt."""
     print("Ich warte auf zweimal Klatschen. Fenster offen lassen (minimieren ist ok).", flush=True)
@@ -60,7 +81,7 @@ def listen(sd, detector):
                 print("Geklatscht, aber Jarvis ist schon offen.", flush=True)
             else:
                 print("Geklatscht! Jarvis startet.", flush=True)
-                subprocess.Popen(["powershell", "-ExecutionPolicy", "Bypass", "-File", SCRIPT_PATH])
+                launch()
 
 
 def main():
