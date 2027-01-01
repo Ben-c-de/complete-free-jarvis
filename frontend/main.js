@@ -216,6 +216,8 @@ function connect() {
         if (data.turn && data.turn !== turn) return;
         if (data.type === 'hello') showSettings(data);
         else if (data.type === 'weather') showWeather(data);
+        else if (data.type === 'sound') sound = data.on;
+        else if (data.type === 'ignored') saidNode?.remove();
         else if (data.type === 'status') { if (busy && !playing) setState('thinking', data.text); }
         else if (data.type === 'step') { showStep(data.text); if (busy && !playing) setState('thinking', 'Ich arbeite daran'); }
         else if (data.type === 'ask') { asking = true; if (!playing) resume(); }
@@ -229,6 +231,7 @@ function connect() {
             busy = asking = false;
             stepsNode = null;
             if (draft === sentText) clearDraft();
+            sentText = '';
             if (!playing) resume();
         }
     };
@@ -253,7 +256,7 @@ function request(message) {
 }
 
 let saidNode = null;
-function submit(text, more = false) {
+function submit(text, more = false, spoken = false) {
     if (asking && busy) {
         ws.send(JSON.stringify({ reply: text }));
         asking = false;
@@ -263,7 +266,7 @@ function submit(text, more = false) {
         return true;
     }
     if (playing || busy) interrupt(true);
-    if (!request({ text })) return false;
+    if (!request({ text, spoken })) return false;
     // Weitergeredet, bevor eine Antwort kam: derselbe Satz, nicht zwei
     if (more && saidNode?.isConnected) saidNode.textContent = text;
     else saidNode = add(el('p', 'said', text));
@@ -275,7 +278,6 @@ function submit(text, more = false) {
 
 function interrupt(quiet = false) {
     if (busy) ws.send(JSON.stringify({ stop: true }));
-    speakUp();
     turn += 1;  // was jetzt noch kommt, gehört zur alten Antwort
     busy = asking = false;
     queue.length = 0;
@@ -295,7 +297,7 @@ const queue = [];
 let playing = false;
 let currentAudio = null;
 let finishCurrent = null;
-const VOLUME = .4;  // bei voller Lautstärke übertönt er am Mikrofon jeden Zuruf
+const VOLUME = .4;  // immer gleich laut. Bei voller Lautstärke übertönt er am Mikrofon jeden Zuruf
 let audioContext, analyser, volume, wave;
 
 function setupAudio() {
@@ -304,7 +306,7 @@ function setupAudio() {
     analyser = audioContext.createAnalyser();
     analyser.fftSize = 512;
     wave = new Uint8Array(analyser.fftSize);
-    volume = audioContext.createGain();  // zum Leiserwerden, wenn jemand dazwischenruft
+    volume = audioContext.createGain();
     volume.gain.value = VOLUME;
     analyser.connect(volume).connect(audioContext.destination);
 }
@@ -399,15 +401,20 @@ function speakInBrowser(text, finish) {
 
 // ---------- Zuhören ----------
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const STOP = /\b(stopp?(?:en)?|warte|halt|moment|ruhe|sei still|hör auf|aufhören|abbrechen|schluss|das reicht)\b/g;
-const CANCEL = /\b(stopp?(?:en)?|hör auf|aufhören|abbrechen|vergiss es)\b/g;  // während er arbeitet
+// Nur dieses Wort hält ihn an, und nur, wenn es für sich steht: „Stopp die Zeit“ aus einem Video zählt nicht
+const STOP = /^(?:(?:jarvis|hey|ey|ja|okay|bitte|jetzt) )*stopp?(?: (?:stopp?|jarvis|bitte|jetzt|mal))*$/;
 // Endet der Satz so, kommt fast sicher noch etwas
-const OPEN_END = /(?:,|\b(?:und|oder|aber|also|dass|weil|wenn|ob|der|die|das|den|dem|ein|eine|einen|einem|einer|mit|für|von|zu|zum|zur|im|in|an|auf|über|bei|aus|nach|wie|als|sondern|damit|dann|noch|mein|meine|meinen|ich|er|sie|es|soll|kann|möchte|will|äh|ähm|hm|quasi|irgendwie|zum beispiel))$/i;
+const OPEN_END = /(?:,|\b(?:und|oder|aber|also|dass|weil|wenn|ob|der|die|das|den|dem|ein|eine|einen|einem|einer|mit|für|von|zu|zum|zur|im|in|an|auf|über|bei|aus|nach|wie|als|sondern|damit|dann|noch|mein|meine|meinen|ich|er|sie|es|soll|kann|möchte|will|äh|ähm|hm|quasi|irgendwie|vielleicht|überhaupt|eigentlich|einmal|zum beispiel|(?:habe?|haben|hast|kann|können|kannst|könntest|soll|sollen|sollst|wollen|willst|würdest|wirst|werden) (?:wir|du|ihr|man|mir|dir|uns|mich|dich)(?: (?:mal|bitte))*))$/i;
+// Das nicht: „mach die Musik aus“ ist fertig
+const DONE = /\b(?:mach|schalt|stell|dreh|fahr|geh|hör|ruf|lies|schließ|nimm)\w* .*\b(?:aus|an|auf|zu)$/i;
 // Kurze Handgriffe brauchen keine Bedenkzeit
 const QUICK = /^(?:jarvis,? )?(?:bitte )?(?:stopp?|pause|weiter|ja|nein|(?:mach )?(?:lauter|leiser)|nächstes lied|wie spät ist es|wie viel uhr ist es|ausführen|(?:öffne|starte|schließe?) [\wäöüß.-]+)$/i;
-// Lieber zu früh als zu spät: Weiterreden hält die Antwort an und ergänzt den Satz
-const PATIENCE = { kurz: 500, normal: 800, lang: 2200 };
-const MERGE = 6000;      // so lange nach dem Absenden zählt Weiterreden noch zum selben Satz
+// Läuft ein Video, zählen nur sein Name und diese Befehle, auch wenn das Video davor hineingeredet hat
+const NAME = /\b(?:jarvis|dschawis|javis|jarvi|travis)\b/gi;
+const SCROLL = /\b(?:(?:bitte )?(?:scroll\w*|wisch\w*)(?: (?:mal|bitte|weiter|runter|hoch|rauf|nach|unten|oben|zurück|noch|noch mal|nochmal))*|(?:nächstes|vorheriges) (?:video|lied))$/i;
+const SHORT = /^(?:bitte )?(?:pause|weiter|stopp?|stumm|(?:mach )?(?:(?:das|die|den) \w+ )?(?:lauter|leiser|aus|zu)|(?:öffne|starte|schließe?)(?: (?:das|den|die))? [\wäöüß.-]+)$/i;
+const PATIENCE = { kurz: 700, normal: 1100, lang: 2400 };
+const GOES_ON = 2000;    // so kurz nach dem Absenden gehört Weiterreden im selben Atemzug noch zum Satz
 
 let recognition = null;
 let listening = false;
@@ -420,16 +427,24 @@ let from = 0;            // ab hier zählen die Ergebnisse des laufenden Abschni
 let count = 0;
 let sentText = '';
 let sentAt = 0;
+let sentOpen = false;    // Chrome war mit dem abgeschickten Satz noch nicht fertig
+let sound = false;       // ein anderes Programm spielt gerade Ton ab
+let stopTimer;
+let open = false;
+let since = 0;           // seit wann dieser Satz läuft
+let calledAt = 0;        // nur „Jarvis“ gesagt, der Auftrag kommt gleich
+const STOP_SAID = /\bstopp?\b/i;  // sagt er es gerade selbst, könnte es sein eigenes Echo sein
 let spokenNow = '';
-let answered = false;    // zur laufenden Frage kam schon eine Antwort, ab da ist alles Gehörte Echo oder Zwischenruf
+let answered = false;    // zur laufenden Frage kam schon eine Antwort, ab da ergänzt nichts mehr die Frage
 let stoppedAt = 0;
 
-const words = text => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+const words = text => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
 
-function clearDraft() {
+// skip: auch überspringen, was Chrome bisher gehört hat
+function clearDraft(skip = true) {
     clearTimeout(settle);
     draft = kept = sentText = '';
-    from = count;
+    if (skip) from = count;
     $('heard').textContent = '';
 }
 
@@ -437,53 +452,65 @@ function clearDraft() {
 function patience(text, final) {
     if (QUICK.test(text.trim())) return final ? 100 : 450;
     const base = PATIENCE[localStorage.getItem('patience')] || PATIENCE.normal;
-    return OPEN_END.test(text.trim()) ? base + 1200 : final ? base * .35 : base;
+    return OPEN_END.test(text.trim()) && !DONE.test(text.trim()) ? base + 1200 : final ? base * .5 : base;
 }
 
-// Stoppwort öfter gehört, als er es selbst gesagt hat
-function calledOut(text, pattern) {
-    const often = source => (words(source).match(pattern) || []).length;
-    return often(text) > often(spokenNow);
+// Was davon ist für ihn? Läuft nebenbei ein Video, hört Chrome beides durcheinander
+function meant(text) {
+    if (!sound || asking || Date.now() - calledAt < 6000) return text;
+    const name = [...text.matchAll(NAME)].pop();
+    if (name && words(text.slice(name.index)).includes(' ')) return text.slice(name.index);
+    return SHORT.test(text.trim()) ? text : text.match(SCROLL)?.[0] || '';
 }
 
-// Er denkt noch nach: „Stopp“ zählt immer, „halt“ und „warte“ nur allein, sonst sind es Füllwörter
-function callsOff(text) {
-    const all = words(text), sent = words(sentText);
-    const extra = sent && all.startsWith(sent) ? all.slice(sent.length).trim() : all;
-    return Boolean(extra) && (extra.search(CANCEL) >= 0 || !extra.replace(STOP, '').trim());
-}
-
-function heard(text, final) {
-    // Er spricht oder arbeitet: nur ein Stoppwort hält ihn an, sein eigenes Echo nicht
-    const speaking = playing || (busy && !asking && answered);
-    if (speaking ? calledOut(text, STOP) : busy && !asking && callsOff(text)) { stopNow(); return; }
-    if (speaking || (busy && !asking && Date.now() - sentAt > MERGE)) return;
-    // „Stopp, stopp!“: Der Nachklang ist keine neue Frage
-    if (Date.now() - stoppedAt < 3000 && !words(text).replace(STOP, '').trim()) { clearDraft(); restartListening(); return; }
-    if (words(text) === words(draft)) {  // nur die Endfassung desselben Satzes: jetzt geht es schneller
-        if (final && text !== sentText) { clearTimeout(settle); settle = setTimeout(finishSentence, patience(text, true)); }
-        return;
-    }
-    draft = text;
-    if (busy && !asking) {
-        if (words(text) === words(sentText)) return;
-        // Es geht weiter, obwohl der Satz schon fertig schien: alles anhalten und weiter zuhören
+// last: der jüngste Abschnitt allein, final: Chrome ist damit fertig
+function heard(text, final, last) {
+    clearTimeout(stopTimer);
+    if (playing || (busy && !asking)) {
+        // Er spricht oder arbeitet: Nur „Stopp“ hält ihn an, alles andere geht an ihm vorbei
+        if (STOP.test(words(last)) && !STOP_SAID.test(spokenNow)) {
+            stopTimer = setTimeout(stopNow, final ? 0 : 400);  // kommt noch „... die Zeit“?
+            return;
+        }
+        const goesOn = !playing && !answered && sentOpen && !sound && Date.now() - sentAt < GOES_ON
+            && words(text).startsWith(`${words(sentText)} `);
+        if (!goesOn) return;
         ws.send(JSON.stringify({ stop: true }));
         turn += 1;
-        busy = false;
+        busy = sentOpen = false;
         queue.length = 0;
         setState('listening');
     }
-    $('heard').textContent = text;
+    // „Stopp, stopp!“: Der Nachklang ist keine neue Frage
+    if (Date.now() - stoppedAt < 3000 && STOP.test(words(text))) { clearDraft(); restartListening(); return; }
+    const mine = meant(text);
+    if (!mine) {
+        if (final && /\bjarvis$/.test(words(text))) calledAt = Date.now();
+        clearDraft(final);
+        if (!final) $('heard').textContent = 'Nebenbei läuft Ton. Sag „Jarvis“ dazu, wenn du mich meinst.';
+        return;
+    }
+    if (words(mine) === words(draft)) {  // nur die Endfassung desselben Satzes: jetzt geht es schneller
+        if (final) { open = false; clearTimeout(settle); settle = setTimeout(finishSentence, patience(mine, true)); }
+        return;
+    }
+    if (!draft) since = Date.now();
+    draft = mine;
+    open = !final;
+    $('heard').textContent = mine;
     clearTimeout(settle);
-    settle = setTimeout(finishSentence, patience(text, final));
+    // Ein Video redet einfach weiter: dann nicht ewig auf die Pause warten
+    const wait = patience(mine, final);
+    settle = setTimeout(finishSentence, sound ? Math.min(wait, Math.max(0, since + 7000 - Date.now())) : wait);
 }
 
 function finishSentence() {
     if (!draft || playing || (busy && !asking)) return;
     const more = Boolean(sentText);
+    calledAt = 0;
     sentText = draft;
-    if (!submit(draft, more)) sentText = '';
+    sentOpen = open;
+    if (!submit(draft, more, true)) sentText = '';
 }
 
 if (SpeechRecognition) {
@@ -496,7 +523,7 @@ if (SpeechRecognition) {
         count = event.results.length;
         const now = [...event.results].slice(from).map(r => r[0].transcript.trim()).filter(Boolean).join(' ');
         const text = `${kept} ${now}`.trim();
-        if (text) heard(text, event.results[count - 1].isFinal);
+        if (text) heard(text, event.results[count - 1].isFinal, event.results[count - 1][0].transcript);
     };
     recognition.onend = () => {
         listening = false;
@@ -524,44 +551,37 @@ function resume() {
 }
 
 // ---------- Unterbrechen ----------
-// Solange Jarvis laut spricht, überhört die Worterkennung ein „Stopp“ leicht. Darum wird er sofort leise, sobald sich
-// am Mikrofon etwas anderes tut als seine eigene Stimme (die filtert Chrome heraus, aber nicht restlos).
-// Hört man dann ein Stoppwort oder einen kurzen Zuruf, ist Schluss. Sonst spricht er normal weiter.
+// Chrome überhört ein „Stopp“ fast immer, solange Jarvis spricht. Darum geht der Ton vom Mikrofon zusätzlich an
+// stoppwort.py auf diesem PC. Seine eigene Stimme filtert Chrome vorher heraus. Leiser wird er dabei nie.
 let microphone = null;
-let echo = -60;          // Grundgeräusch im Raum und Rest seiner Stimme nach dem Filter (Dezibel, gleitender Mittelwert)
-let loudFor = 0;         // Millisekunden am Stück
-let learned = 0;         // so lange (Millisekunden) hat der Filter seine Stimme schon gehört
-let clearFor = 0;        // davon deutlich herausragend, nicht nur ein Rest von ihm
-let hold = null;         // { since, last, call, voice } solange er leise ist: seit wann, zuletzt laut, Zuruf und Stimme in Millisekunden
-const loudness = () => Math.min(-12, Math.max(-36, echo + 15));  // in lauten Räumen muss man lauter rufen
-
-// Meldet alle 20 Millisekunden die Lautstärke und ob der Laut eine Tonhöhe hat wie eine Stimme (80 bis 400 Hertz).
-// Klopfen, Tippen und Rascheln haben keine.
-const METER = `registerProcessor('meter', class extends AudioWorkletProcessor {
-    constructor() { super(); this.sum = 0; this.n = 0; this.step = Math.round(sampleRate / 8000); this.part = 0; this.k = 0; this.last = new Float32Array(320); this.at = 0; }
+let hearing = null;      // eigener Tonkanal mit 16 kHz, so braucht ihn die Erkennung
+let ear = null;
+let noEar = false;       // Stoppwort-Erkennung ist nicht eingerichtet
+const SENDER = `registerProcessor('sender', class extends AudioWorkletProcessor {
+    constructor() { super(); this.part = new Int16Array(1600); this.n = 0; }
     process([input]) {
         for (const v of input[0] || []) {
-            this.sum += v * v; this.n++; this.part += v;
-            if (++this.k === this.step) { this.last[this.at++ % 320] = this.part / this.step; this.part = this.k = 0; }
-        }
-        if (this.n >= sampleRate / 50) {
-            const db = 10 * Math.log10(this.sum / this.n + 1e-9);
-            this.port.postMessage([db, db > -45 && this.pitch() > .6]);
-            this.sum = this.n = 0;
+            this.part[this.n++] = Math.max(-1, Math.min(1, v)) * 32767;
+            if (this.n === 1600) { this.port.postMessage(this.part.slice()); this.n = 0; }
         }
         return true;
     }
-    pitch() {
-        const x = Float32Array.from(this.last, (_, i) => this.last[(this.at + i) % 320]);
-        let best = 0;
-        for (let lag = 20; lag <= 100; lag++) {
-            let ab = 0, aa = 1e-9, bb = 1e-9;
-            for (let i = lag; i < 320; i++) { ab += x[i] * x[i - lag]; aa += x[i] * x[i]; bb += x[i - lag] * x[i - lag]; }
-            best = Math.max(best, ab / Math.sqrt(aa * bb));
-        }
-        return best;
-    }
 })`;
+
+function connectEar() {
+    if (ear || noEar || !microphone) return;
+    ear = new WebSocket(`ws://${location.host}/ohr`);
+    ear.onmessage = event => {
+        const { level } = JSON.parse(event.data);
+        // Sagt er selbst gerade „Stopp“, muss der Zuruf deutlich lauter sein als der Rest seiner Stimme
+        if ((playing || busy) && (level > -35 || !STOP_SAID.test(spokenNow))) stopNow();
+    };
+    ear.onclose = event => {
+        ear = null;
+        noEar = event.code === 4000;
+        setTimeout(connectEar, 2000);
+    };
+}
 
 async function openMicrophone() {
     if (!recognition || microphone || paused) return;
@@ -569,53 +589,25 @@ async function openMicrophone() {
         const input = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
         if (paused || microphone) { input.getTracks().forEach(t => t.stop()); return; }
         microphone = input;
-        setupAudio();
-        const url = URL.createObjectURL(new Blob([METER], { type: 'text/javascript' }));
-        await audioContext.audioWorklet.addModule(url);
+        hearing = new AudioContext({ sampleRate: 16000 });
+        const url = URL.createObjectURL(new Blob([SENDER], { type: 'text/javascript' }));
+        await hearing.audioWorklet.addModule(url);
         URL.revokeObjectURL(url);
-        const meter = new AudioWorkletNode(audioContext, 'meter', { numberOfOutputs: 0 });
-        meter.port.onmessage = event => { if (microphone === input) level(...event.data); };
-        audioContext.createMediaStreamSource(input).connect(meter);
+        const sender = new AudioWorkletNode(hearing, 'sender', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
+        sender.port.onmessage = event => { if (microphone === input && ear?.readyState === WebSocket.OPEN) ear.send(event.data); };
+        hearing.createMediaStreamSource(input).connect(sender);
+        connectEar();
     } catch (e) { console.warn('Mithören beim Sprechen geht nicht:', e.name); }
 }
 function closeMicrophone() {
     microphone?.getTracks().forEach(t => t.stop());
-    microphone = null;
-}
-
-// Alle 20 Millisekunden: wie laut ist es am Mikrofon, ohne Jarvis' eigene Stimme
-function level(db, voiced) {
-    const now = performance.now();
-    const loud = db > loudness();
-    // Auch in der kurzen Pause zwischen zwei Sätzen. Die Ersatzstimme von Windows kann Chrome nicht herausfiltern
-    const talking = playing ? currentAudio : busy && answered && !asking;
-    loudFor = !talking ? 0 : loud ? Math.min(200, loudFor + 20) : Math.max(0, loudFor - 10);
-    const clear = db > loudness() + 3;
-    clearFor = !loudFor ? 0 : clear ? clearFor + 20 : clearFor;
-    if (playing && currentAudio) learned += 20;  // die ersten Sekunden kommt noch viel von ihm selbst durch
-    if (hold) {
-        if (loud) hold.last = now;
-        if (clear) hold.call += 20;
-        // Er ist jetzt leise: Was deutlich herausragt und eine Tonhöhe hat, ist jemand anderes
-        if (clear && voiced && now - hold.since > 300) hold.voice += 20;
-        const quiet = now - hold.last;
-        if (quiet > 450 && hold.call < 900 && ((learned > 10000 && hold.call >= 40) || hold.voice >= 40)) stopNow();
-        else if ((quiet > 1000 && now - hold.since > 1800) || now - hold.since > 8000) speakUp();
-    } else if (talking) {
-        echo += (Math.max(-70, db) - echo) * .01;
-        if (loudFor < 40) return;
-        hold = { since: now, last: now, call: clearFor, voice: 0 };
-        volume.gain.setTargetAtTime(.05, audioContext.currentTime, .02);
-    }
-}
-
-function speakUp() {
-    hold = null;
-    loudFor = clearFor = 0;
-    volume?.gain.setTargetAtTime(VOLUME, audioContext.currentTime, .08);
+    hearing?.close();
+    ear?.close();
+    microphone = hearing = null;
 }
 
 function stopNow() {
+    clearTimeout(stopTimer);
     stoppedAt = Date.now();
     clearDraft();
     // Wartende Meldungen nur noch zeigen, sonst redet er nach dem „Stopp“ gleich weiter
