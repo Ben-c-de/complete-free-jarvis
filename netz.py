@@ -64,6 +64,23 @@ async def search(query: str) -> tuple[str, list[dict]]:
     return text + "\n\n" + "\n\n".join(p for p in pages if p), hits
 
 
+def icon(word: str) -> str:
+    """Ein freies Symbol als SVG-Code, aus Sammlungen mit freier Lizenz (Lucide, Tabler, Phosphor)."""
+    try:
+        with httpx.Client(verify=TRUST, timeout=8, headers=AGENT) as http:
+            found = http.get("https://api.iconify.design/search", params={"query": word, "limit": 32, "prefixes": "lucide,tabler,ph"}).json().get("icons") or []
+            if not found:
+                return f"{word}: nichts gefunden, versuch ein anderes englisches Wort."
+            collection, _, name = str(found[0]).partition(":")
+            code = http.get(f"https://api.iconify.design/{collection}/{name}.svg").text.strip()
+    except (httpx.HTTPError, ValueError):
+        return f"{word}: gerade nicht erreichbar."
+    # Fremder Code kommt in die Webseite des Nutzers: nur reine Zeichnungen durchlassen
+    if not code.startswith("<svg") or len(code) > 6000 or re.search(r"<(?:script|foreignObject|image|use|a)\b|\bon\w+\s*=|href|javascript:|url\(", code, re.I):
+        return f"{word}: nichts Brauchbares gefunden."
+    return f"{word}: {code}"
+
+
 def parse_news(source: bytes, count: int = 6) -> list[dict]:
     items = ET.fromstring(source).iter("item")
     return [{"title": (i.findtext("title") or "").strip(), "url": (i.findtext("link") or "").strip(),

@@ -32,8 +32,9 @@ Neue Version holen: `3_aktualisieren.bat` starten, deine Einstellungen bleiben e
 ## Bedienung
 
 - Einfach reden. Jarvis wartet, bis du fertig bist. Wie lange, stellst du unter **Einstellungen** ein.
-- Redest du weiter, während er schon nachdenkt, hält er an und nimmt den ganzen Satz.
-- „Stopp“ oder ein anderer kurzer Zuruf unterbricht ihn, ein Klick auf die Kugel oder die Taste Esc auch. Sonst schaltet der Klick das Mikrofon aus und an.
+- Während er spricht oder arbeitet, hält ihn nur ein einzeln gerufenes „Stopp“ an, ein Klick auf die Kugel oder die Taste Esc auch. Andere Stimmen und Videos ignoriert er dabei. Hat er es nicht gehört, ruf es noch einmal.
+- Läuft auf dem PC ein Video oder Musik, hört er nur auf Sätze mit „Jarvis“ und auf kurze Befehle wie „scroll weiter“ oder „Pause“.
+- Gespräche im Raum, die nicht ihm gelten, übergeht Claude meistens. Sicher ist nur: Mikrofon ausschalten.
 
 ## Was er mit Claude kann
 
@@ -41,7 +42,8 @@ Es gibt keine feste Befehlsliste, sag es in deinen Worten. Zur Verfügung stehen
 
 - freies Gespräch, Wissen, Ideen durchdenken, Lernhilfe, Netzrecherche
 - gestaltete PowerPoint-Präsentationen mit Fotos, Diagrammen und Sprechtext, auch nachträgliche Änderungen („mach Folie 2 kürzer“)
-- Word-Dokumente, Excel-Tabellen, E-Mail-Entwürfe, kleine Webseiten und Spiele
+- Word-Dokumente, Excel-Tabellen, E-Mail-Entwürfe
+- Webseiten und Spiele: mit freien Symbolen und aktuellen Anleitungen (Context7, DeepWiki). Er sieht sich das Ergebnis selbst an und bessert nach
 - deine Dateien suchen, lesen, zusammenfassen (Desktop, Dokumente, Downloads, Bilder, Musik, Videos)
 - Programme, Musik, Lautstärke, Bildschirm ansehen, Zwischenablage, Erinnerungen, Notizen
 - sich merken, was dir wichtig ist, und sich an frühere Gespräche erinnern, auch nach einem Neustart („Weißt du noch, was wir über den Verleih besprochen haben?“)
@@ -72,7 +74,8 @@ Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README
 
 ## Datenschutz
 
-- Chrome schickt das Gesprochene zur Erkennung an Google.
+- Chrome schickt das Gesprochene zur Erkennung an Google. Das Wort „Stopp“ erkennt zusätzlich Vosk direkt auf dem PC.
+- Beim Bauen von Webseiten fragt Claude bei Context7 und DeepWiki nach Anleitungen und bei Iconify nach Symbolen. Dorthin gehen nur die Suchwörter.
 - edge-tts schickt Jarvis' Antworten an Microsoft. Mit `"tts_provider": "browser"` lässt sich das abschalten.
 - Suche, Nachrichten und Wetter laufen über DuckDuckGo und andere Suchdienste, tagesschau.de und open-meteo.com.
 - Mit Claude als Gehirn gehen deine Fragen, das Gedächtnis und alles, was er dafür liest oder ansieht (Dateien, Bildschirm, Zwischenablage), an Anthropic. Ob das zum Training benutzt werden darf, stellst du auf claude.ai unter Einstellungen, Datenschutz ein.
@@ -90,7 +93,7 @@ Als Lautsprecher, der auf „Hey Jarvis“ hört: siehe [pi/README.md](pi/README
 |---|---|
 | „Claude ist nicht angemeldet“ | `6_claude_verbinden.bat` noch einmal starten |
 | Er antwortet zu früh oder zu spät | Einstellungen, Wartezeit ändern |
-| Er unterbricht sich selbst | In den Einstellungen das Unterbrechen per Stimme ausschalten oder Kopfhörer benutzen |
+| Er hört nicht auf „Stopp“ | `7_pruefen.bat` zeigt, ob das Stoppwort bereit ist. Wenn nicht: `3_aktualisieren.bat` |
 | Kein Ton | Einmal ins Fenster klicken |
 | „Kontingent erschöpft“ | Warten oder Ollama benutzen |
 | Stimme klingt plötzlich anders | edge-tts ist gestört, die Browser-Stimme springt ein. `1_installieren.bat` neu starten |

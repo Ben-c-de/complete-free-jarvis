@@ -49,6 +49,8 @@ def main():
         print(f"{unpack(resp.read(), HERE)} Dateien aktualisiert.")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-U",
                     "-r", os.path.join(HERE, "requirements.txt")], check=True)
+    # Eigener Schritt: klappt er nicht, ist Jarvis trotzdem aktuell
+    subprocess.run([sys.executable, os.path.join(HERE, "stoppwort.py")])
     print("Fertig. Starte Jarvis neu.")
 
 

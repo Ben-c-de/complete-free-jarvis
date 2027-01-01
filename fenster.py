@@ -4,9 +4,11 @@ import os
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -43,6 +45,25 @@ def open_window(url: str):
         "--no-default-browser-check",
         "--window-size=1180,800",
     ])
+
+
+def photograph(path: str, width: int = 1280, height: int = 1800) -> bytes:
+    """Webseite von der Festplatte unsichtbar oeffnen und als Bild zurueckgeben."""
+    browser = find_browser()
+    if not browser:
+        raise OSError("Kein Chrome oder Edge gefunden.")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
+        target, url = os.path.join(empty, "bild.png"), Path(path).as_uri()
+        if width < 600:  # so schmal macht Chrome kein Fenster, darum steckt die Seite in einem Rahmen
+            frame = Path(empty, "handy.html")
+            frame.write_text(f'<body style="margin:0;background:#888"><iframe src="{url}" style="border:0;width:{width}px;height:{height}px"></iframe>', encoding="utf-8")
+            url, width = frame.as_uri(), 600
+        subprocess.run([browser, "--headless=new", "--hide-scrollbars", "--mute-audio", "--no-first-run", f"--user-data-dir={os.path.join(empty, 'profil')}",
+                        f"--window-size={width},{height}", "--virtual-time-budget=4000", f"--screenshot={target}", url],
+                       capture_output=True, timeout=40)
+        if not os.path.exists(target):
+            raise OSError("Die Webseite liess sich nicht ansehen.")
+        return Path(target).read_bytes()
 
 
 def open_when_ready(server, url: str):

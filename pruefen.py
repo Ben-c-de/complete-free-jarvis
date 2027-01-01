@@ -95,6 +95,11 @@ def control():
     return front, f"Rechner geoeffnet, Bild {view['width']} x {view['height']}, " + ("im Rechner muesste jetzt 7 x 6 stehen" if front else "Fenster kommt nicht nach vorn")
 
 
+def stop_word():
+    import stoppwort
+    return bool(stoppwort.load()), "bereit" if stoppwort.load() else "nicht eingerichtet. Starte 3_aktualisieren.bat"
+
+
 if __name__ == "__main__":
     print("Einen Moment, gleich oeffnet sich kurz der Rechner...\n")
     check("Windows", lambda: (sys.platform == "win32", f"{platform.platform()}, Python {platform.python_version()}"))
@@ -104,6 +109,7 @@ if __name__ == "__main__":
     check("Testfrage", question)
     check("Werkzeuge", tools)
     check("Programme", apps)
+    check("Stoppwort", stop_word)
     check("App bedienen", control)
     with open(os.path.join(HERE, "pruefbericht.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))

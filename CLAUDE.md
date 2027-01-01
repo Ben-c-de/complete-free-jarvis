@@ -3,7 +3,7 @@
 Jarvis: deutscher Sprachassistent für Windows, kostenlose Variante. Der Nutzer ist Einsteiger, Einrichtung siehe `README.md`.
 
 - `server.py` – FastAPI-Server, Ablauf einer Anfrage. Persönlichkeit für Claude in `get_claude_prompt()`, für das lokale Modell in `get_system_prompt()` (kurz und stabil halten, sonst liest Ollama ihn jedes Mal neu)
-- `gehirn.py` – Claude über das Programm Claude Code und das Abo des Nutzers: `Conversation` (dauerhafter Prozess, stream-json) und `Claude.ask` (Einzelauftrag, auch mit Schema)
+- `gehirn.py` – Claude über das Programm Claude Code und das Abo des Nutzers: `Conversation` (dauerhafter Prozess, stream-json, dazu die fremden Nachschlagewerke aus `HELPERS`) und `Claude.ask` (Einzelauftrag, auch mit Schema)
 - `werkzeuge.py` – Werkzeuge für Claude (MCP unter `/mcp`). Neue Fähigkeit = Funktion mit `@tool`
 - `steuerung.py` – Apps bedienen (Fenster, Klick, Tastatur) nur in der freigegebenen App, `BLOCKED` nicht aufweichen
 - `pruefen.py` – Selbsttest für `7_pruefen.bat`
@@ -18,7 +18,9 @@ Jarvis: deutscher Sprachassistent für Windows, kostenlose Variante. Der Nutzer 
 - `screen_capture.py` – Bildschirm ansehen
 - `fenster.py` – eigenes Fenster (Chrome im App-Modus), Fenster zu beendet den Server
 - `aktualisieren.py` – holt die neueste Version aus dem Repo, lässt `config.json` stehen
-- `frontend/` – `orb.js` zeichnet die Kugel, `main.js` den Rest; jede Anfrage hat eine Nummer (`turn`). Zuhören: `patience()` bestimmt die Wartezeit, Weiterreden während des Nachdenkens ersetzt die Frage, beim Sprechen macht `level()` ihn leise, sobald jemand laut wird: ein Stoppwort oder kurzer Zuruf beendet, sonst spricht er normal weiter. Schwellen und `VOLUME` sind mit echtem Mikrofon gemessen, nicht nach Gefühl ändern
+- `stoppwort.py` – erkennt nur „Stopp“ (Vosk, lokal, Modell in `modelle/`), Ton kommt vom Browser über `/ohr`. Wortliste, Schnitte und Schwellen sind an vielen Stimmen gemessen: mehr oder weniger Gegenwörter machen es schlechter. Muss freiwillig bleiben, Jarvis läuft auch ohne
+- `tonquelle.py` – spielt ein anderes Programm Ton? Dann nimmt `meant()` in `main.js` nur „Jarvis …“ und kurze Befehle an
+- `frontend/` – `orb.js` zeichnet die Kugel, `main.js` den Rest; jede Anfrage hat eine Nummer (`turn`). Zuhören: `patience()` bestimmt die Wartezeit. Beim Sprechen und Arbeiten hält ihn nur `STOP`, das Stoppwort, Esc oder ein Klick an, sonst nichts (ausdrücklicher Wunsch des Nutzers, auch kein Leiserwerden)
 - `scripts/` – Doppelklatschen und Start aller Programme
 - `gespraech.py` – von PC und Pi gemeinsam genutzt
 - `pi/` – Sprachassistent für den Raspberry Pi 5 (systemd-Dienst `jarvis`), eigene `requirements.txt`

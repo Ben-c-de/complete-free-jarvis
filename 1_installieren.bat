@@ -15,6 +15,7 @@ if errorlevel 1 goto failed
 echo Installiere Pakete, das dauert ein paar Minuten...
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt
 if errorlevel 1 goto failed
+".venv\Scripts\python.exe" stoppwort.py
 ".venv\Scripts\python.exe" einrichten.py
 if errorlevel 1 goto failed
 pause

@@ -16,6 +16,7 @@ import re
 import time
 
 import dokumente
+import fenster
 import folien
 import gedaechtnis
 import netz
@@ -312,6 +313,21 @@ async def datei_schreiben(app, dateiname, inhalt):
         f.write(inhalt)
     await app.show(file_card(path))
     return f"Gespeichert: {path}"
+
+
+@tool("Fertige Symbole (Icons) fuer Webseiten suchen. begriffe: ein bis sechs englische Woerter, z. B. [\"phone\", \"calendar\"]. Du bekommst je Begriff den SVG-Code zum direkten Einsetzen, die Farbe folgt der Schriftfarbe.",
+      ["begriffe"], lambda a: "Sucht passende Symbole", begriffe={"type": "array", "items": TEXT})
+async def symbole_suchen(app, begriffe):
+    return "\n".join(await asyncio.gather(*(asyncio.to_thread(netz.icon, text_of(b, 40)) for b in begriffe[:6]))) or "Kein Begriff angegeben."
+
+
+@tool("Eine selbst gebaute Webseite ansehen, so wie sie im Browser aussieht. pfad: die .html-Datei. handy=true zeigt sie schmal.", ["pfad"],
+      lambda a: "Sieht sich die Webseite an", pfad=TEXT, handy=FLAG)
+async def webseite_ansehen(app, pfad, handy=False):
+    path = own_path(pfad)
+    if not path.lower().endswith((".html", ".htm")):
+        return "Das ist keine Webseite."
+    return picture(await asyncio.to_thread(fenster.photograph, path, 400 if handy else 1280))
 
 
 @tool("E-Mail schreiben: oeffnet sie fertig ausgefuellt im Mailprogramm des Nutzers, auch mit Anhaengen. Auf Senden drueckt nur der Nutzer. an: Adresse, falls bekannt, mehrere mit Komma. anhaenge: Pfade aus dateien_suchen oder von eben erstellten Dateien.",
@@ -681,6 +697,10 @@ def label(name: str, arguments: dict) -> str:
         return f"Sucht im Netz: {text_of(arguments.get('query'), 80)}"
     if name == "WebFetch":
         return "Liest " + re.sub(r"^www\.", "", (re.split(r"/+", str(arguments.get("url")) + "//") + [""])[1])[:60]
+    if name.startswith("mcp__context7__"):
+        return "Liest in der Anleitung nach"
+    if name.startswith("mcp__deepwiki__"):
+        return f"Sieht sich ein GitHub-Projekt an: {text_of(arguments.get('repoName'), 60)}"
     entry = TOOLS.get(name.removeprefix("mcp__jarvis__"))
     return entry["step"](arguments) if entry and entry["step"] else ""
 

@@ -21,6 +21,9 @@ MODELS = {"sonnet": "Claude Sonnet, klug und zügig", "opus": "Claude Opus, am k
 IDLE = 3 * 3600        # danach beginnt ein frisches Gespraech, das spart Limit
 WEB = "WebSearch,WebFetch"
 HIDDEN = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+# Kostenlose Nachschlagewerke fuers Bauen von Webseiten und Programmen, ohne Anmeldung und ohne Schluessel.
+# Faellt eines aus, arbeitet Claude ohne weiter.
+HELPERS = {"context7": "https://mcp.context7.com/mcp", "deepwiki": "https://mcp.deepwiki.com/mcp"}
 CONNECT = "Claude ist nicht angemeldet. Starte bitte die Datei 6 Claude verbinden."
 
 
@@ -129,10 +132,12 @@ class Conversation:
         with open(rules, "w", encoding="utf-8") as f:
             f.write(self.system())
         with open(tools, "w", encoding="utf-8") as f:
-            json.dump({"mcpServers": {"jarvis": {"type": "http", "url": self.tools_url, "headers": {"Authorization": f"Bearer {self.token}"}}}}, f)
+            # Der Schluessel geht nur an Jarvis selbst, nie an die fremden Dienste
+            json.dump({"mcpServers": {"jarvis": {"type": "http", "url": self.tools_url, "headers": {"Authorization": f"Bearer {self.token}"}},
+                                      **{name: {"type": "http", "url": url} for name, url in HELPERS.items()}}}, f)
         self.process = await asyncio.create_subprocess_exec(
             program, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-            "--model", self.model, "--effort", self.effort, "--tools", WEB, "--allowedTools", WEB + ",mcp__jarvis",
+            "--model", self.model, "--effort", self.effort, "--tools", WEB, "--allowedTools", ",".join([WEB, "mcp__jarvis", *(f"mcp__{name}" for name in HELPERS)]),
             "--permission-mode", "dontAsk", "--mcp-config", tools, "--strict-mcp-config", "--setting-sources", "",
             "--disable-slash-commands", "--no-session-persistence", "--system-prompt-file", rules,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.folder.name, env=environment(),

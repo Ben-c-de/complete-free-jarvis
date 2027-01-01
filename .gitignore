@@ -6,7 +6,7 @@ config.json
 .venv/
 .fenster/
 *.neu
-pi/modelle/
+modelle/
 gedaechtnis.json*
 verlauf.jsonl*
 erinnerungen.json*
