@@ -16,6 +16,7 @@ const STATUS = {
 };
 function setState(next, text = STATUS[next]) {
     Orb.set(next);
+    document.body.dataset.state = next;
     $('status').textContent = text;
 }
 
@@ -24,11 +25,21 @@ const stream = $('stream');
 let replyNode = null;
 
 function add(node) {
-    document.body.classList.add('talk');  // ab jetzt gehört der Platz dem Gespräch
+    if (!document.body.classList.contains('talk')) makeRoom();
     stream.append(node);
     while (stream.children.length > 120) stream.firstElementChild.remove();
     follow();
     return node;
+}
+
+// Ab der ersten Frage gehört der Platz dem Gespräch: Die Kugel wandert sichtbar an den Rand
+function makeRoom() {
+    const old = $('orb').getBoundingClientRect();
+    document.body.classList.add('talk');
+    const now = $('orb').getBoundingClientRect();
+    if (!now.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const x = old.x + old.width / 2 - now.x - now.width / 2, y = old.y + old.height / 2 - now.y - now.height / 2;
+    $('orb').animate([{ transform: `translate(${x}px, ${y}px) scale(${old.width / now.width})` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.3, .8, .25, 1)' });
 }
 
 function follow() {
@@ -37,28 +48,21 @@ function follow() {
 new ResizeObserver(follow).observe(stream);
 
 // Startansicht: Beispiele füllen nur das Eingabefeld, abgeschickt wird selbst
-const IDEAS = {
-    'E-Mail schreiben': 'Schreib eine E-Mail an ',
-    'Präsentation erstellen': 'Erstelle eine PowerPoint-Präsentation über ',
-    'Dokument schreiben': 'Schreib ein Word-Dokument über ',
-    'App bedienen': 'Öffne die App ',
-    'Termin eintragen': 'Trag einen Termin ein: ',
-    'Datei finden': 'Such die Datei ',
-};
-$('ideas').append(...Object.entries(IDEAS).map(([label, start]) => {
-    const button = el('button', '', label);
+const IDEAS = ['Schreib eine E-Mail an ', 'Erstelle eine Präsentation über ', 'Erinnere mich morgen an ', 'Denk gründlich darüber nach, ', 'Öffne die App ', 'Such die Datei '];
+$('ideas').append(...IDEAS.map(start => {
+    const button = el('button', '', `${start.trim().replace(/,$/, '')} …`);
     button.type = 'button';
     button.onclick = () => { $('input').value = start; $('input').focus(); };
     return button;
 }));
 
 function showStart({ claude, recent }) {
-    $('hint').textContent = claude ? 'Sag es einfach oder tipp auf ein Beispiel und schreib weiter.'
+    $('hint').textContent = claude ? ''
         : 'Gerade antwortet nur das kleine Gratis-Modell. Schließ Jarvis und starte im Jarvis-Ordner die Datei 6_claude_verbinden, dann denkt Claude für mich.';
     $('recent').replaceChildren();
+    $('recent-box').hidden = !recent?.length;
     if (recent?.length) {
-        $('recent').append('Zuletzt erstellt:');
-        for (const { id, name } of recent.slice(0, 2)) {
+        for (const { id, name } of recent.slice(0, 4)) {
             const button = el('button', '', name);
             button.type = 'button';
             button.title = name;
@@ -298,26 +302,31 @@ let playing = false;
 let currentAudio = null;
 let finishCurrent = null;
 const VOLUME = .4;  // immer gleich laut. Bei voller Lautstärke übertönt er am Mikrofon jeden Zuruf
-let audioContext, analyser, volume, wave;
+let audioContext, analyser, volume;
+let micMeter = null;
 
 function setupAudio() {
     if (audioContext) return;
     audioContext = new AudioContext();
     analyser = audioContext.createAnalyser();
     analyser.fftSize = 512;
-    wave = new Uint8Array(analyser.fftSize);
     volume = audioContext.createGain();
     volume.gain.value = VOLUME;
     analyser.connect(volume).connect(audioContext.destination);
 }
 
-Orb.listen(() => {
-    if (!playing) return 0;
-    if (!currentAudio) return .35 + .25 * Math.sin(performance.now() / 90) * Math.sin(performance.now() / 310);
-    analyser.getByteTimeDomainData(wave);
+// Lautstärke für Kugel und Tonspur: seine Stimme, sonst das Mikrofon
+function loudness(source, full) {
+    const samples = new Uint8Array(source.fftSize);
+    source.getByteTimeDomainData(samples);
     let sum = 0;
-    for (const v of wave) sum += (v - 128) ** 2;
-    return Math.min(1, Math.sqrt(sum / wave.length) / 32);
+    for (const v of samples) sum += (v - 128) ** 2;
+    return Math.min(1, Math.sqrt(sum / samples.length) / full);
+}
+Orb.listen(() => {
+    if (!playing) return micMeter && !busy ? loudness(micMeter, 14) : 0;
+    if (!currentAudio) return .35 + .25 * Math.sin(performance.now() / 90) * Math.sin(performance.now() / 310);
+    return loudness(analyser, 32);
 });
 
 // Ohne erlaubten Ton wartet Jarvis auf den ersten Klick
@@ -595,7 +604,11 @@ async function openMicrophone() {
         URL.revokeObjectURL(url);
         const sender = new AudioWorkletNode(hearing, 'sender', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
         sender.port.onmessage = event => { if (microphone === input && ear?.readyState === WebSocket.OPEN) ear.send(event.data); };
-        hearing.createMediaStreamSource(input).connect(sender);
+        const source = hearing.createMediaStreamSource(input);
+        source.connect(sender);
+        micMeter = hearing.createAnalyser();
+        micMeter.fftSize = 512;
+        source.connect(micMeter);
         connectEar();
     } catch (e) { console.warn('Mithören beim Sprechen geht nicht:', e.name); }
 }
@@ -603,7 +616,7 @@ function closeMicrophone() {
     microphone?.getTracks().forEach(t => t.stop());
     hearing?.close();
     ear?.close();
-    microphone = hearing = null;
+    microphone = hearing = micMeter = null;
 }
 
 function stopNow() {
@@ -650,6 +663,7 @@ $('orb').addEventListener('click', () => {
     else if (paused) setMic(true);
 });
 $('mic').addEventListener('click', () => setMic(paused));
+$('stop').addEventListener('click', stopNow);
 addEventListener('keydown', event => { if (event.key === 'Escape' && !$('panel').open && (playing || busy)) stopNow(); });
 
 // ---------- Anzeige und Einstellungen ----------
@@ -667,7 +681,9 @@ function showSettings({ voices, voice, brains, brain, claude, recent }) {
 }
 
 function tick() {
-    $('clock').textContent = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const now = new Date();
+    $('clock').textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    $('date').textContent = now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 tick();
 setInterval(tick, 1000);

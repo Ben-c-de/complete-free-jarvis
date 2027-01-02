@@ -3,42 +3,59 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#2b0a12">
+    <meta name="theme-color" content="#081a44">
     <title>Jarvis</title>
     <link rel="icon" href="/static/jarvis.ico">
     <link rel="stylesheet" href="/static/style.css?v={version}">
 </head>
 <body>
-    <header>
+    <header id="now">
         <time id="clock"></time>
+        <p id="date"></p>
         <p id="weather"></p>
-        <button type="button" id="open-panel">Einstellungen</button>
     </header>
+    <button type="button" id="open-panel">Einstellungen</button>
 
-    <main>
-        <div id="stream" aria-live="polite"></div>
-        <button id="orb" type="button" aria-label="Jarvis unterbrechen oder Mikrofon einschalten">
-            <canvas id="canvas"></canvas>
-        </button>
-        <section id="start" aria-label="Start">
-            <h1 id="greeting">Jarvis startet</h1>
-            <p id="hint"></p>
-            <div id="ideas"></div>
+    <section id="begin" aria-labelledby="begin-title">
+        <h2 id="begin-title">So kannst du anfangen</h2>
+        <div id="ideas"></div>
+    </section>
+
+    <button id="orb" type="button" aria-label="Jarvis unterbrechen oder Mikrofon einschalten">
+        <canvas id="canvas"></canvas>
+    </button>
+
+    <section id="side" aria-label="Anzeigen">
+        <div id="sound">
+            <h2>Tonspur</h2>
+            <canvas id="trace" aria-hidden="true"></canvas>
+        </div>
+        <div id="recent-box" hidden>
+            <h2>Zuletzt erstellt</h2>
             <div id="recent"></div>
-        </section>
-    </main>
+        </div>
+    </section>
 
-    <footer>
-        <div class="state">
-            <p id="status" role="status">Verbinde</p>
-            <p id="heard"></p>
+    <section id="start" aria-label="Start">
+        <h1 id="greeting">Jarvis startet</h1>
+        <p id="hint"></p>
+    </section>
+
+    <main id="stream" aria-live="polite"></main>
+
+    <div class="state">
+        <p id="status" role="status">Verbinde</p>
+        <p id="heard"></p>
+        <div class="controls">
+            <button type="button" id="stop">Stopp</button>
             <button type="button" id="mic">Mikrofon ausschalten</button>
         </div>
-        <form id="composer">
-            <input id="input" type="text" autocomplete="off" placeholder="Schreib Jarvis eine Aufgabe" aria-label="Nachricht an Jarvis">
-            <button type="submit">Senden</button>
-        </form>
-    </footer>
+    </div>
+
+    <form id="composer">
+        <input id="input" type="text" autocomplete="off" placeholder="Schreib Jarvis eine Aufgabe" aria-label="Nachricht an Jarvis">
+        <button type="submit">Senden</button>
+    </form>
 
     <dialog id="panel" aria-labelledby="panel-title">
         <div class="panel-head">
